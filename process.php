@@ -65,61 +65,15 @@ foreach ($batch as $index => $url) {
         continue;
     }
     
-    // Extraire l'identifiant du toot
-    $pathParts = explode('/', trim($urlParts['path'], '/'));
-    $tootId = end($pathParts);
+    // Rechercher la note sur Misskey à partir de l'URL
+    $searchResult = search_federated_note($misskey_instance, $url, $token);
     
-    if (!is_numeric($tootId)) {
-        $results[] = [
-            'status' => 'error',
-            'message' => "Impossible d'extraire l'ID du toot: $url"
-        ];
-        continue;
-    }
-    
-    // Construire l'URL pour la recherche fédérée sur Misskey
-    $searchUrl = "https://" . $urlParts['host'] . "/@" . $pathParts[count($pathParts) - 3] . "/" . $tootId;
-    
-    // En production, ici nous ferions une recherche sur Misskey pour trouver l'équivalent du toot
-    // Pour cette version initiale, nous simulons la réussite/échec
-    
-    // Simulation : 90% de réussite, 10% d'échec
-    $success = (rand(1, 10) <= 9);
-    
-    if ($success) {
-        // Simulation de l'ajout aux favoris
-        $results[] = [
-            'status' => 'success',
-            'message' => "Ajouté aux favoris: $url"
-        ];
-    } else {
-        // Simulation d'erreur
-        $results[] = [
-            'status' => 'error',
-            'message' => "Impossible d'ajouter aux favoris: $url (publication introuvable ou inaccessible)"
-        ];
-    }
-    
-    // Dans un cas réel, nous aurions un code similaire à celui-ci:
-    /*
-    // Rechercher la note sur Misskey
-    $searchData = [
-        'query' => $searchUrl,
-        'limit' => 1
-    ];
-    
-    $searchResult = misskey_api_request($misskey_instance, '/api/notes/search', $searchData, $token);
-    
-    if ($searchResult['success'] && !empty($searchResult['data'])) {
-        // Récupérer l'ID de la note trouvée
-        $noteId = $searchResult['data'][0]['id'];
+    if ($searchResult['success'] && isset($searchResult['data']) && !empty($searchResult['data'])) {
+        // Note trouvée, récupérer son ID
+        $noteId = $searchResult['data']['id'];
         
-        // Ajouter aux favoris
-        $favoriteData = [
-            'noteId' => $noteId
-        ];
-        
-        $favoriteResult = misskey_api_request($misskey_instance, '/api/notes/favorites/create', $favoriteData, $token);
+        // Tenter d'ajouter la note aux favoris
+        $favoriteResult = add_to_favorites($misskey_instance, $noteId, $token);
         
         if ($favoriteResult['success']) {
             $results[] = [
@@ -127,21 +81,35 @@ foreach ($batch as $index => $url) {
                 'message' => "Ajouté aux favoris: $url"
             ];
         } else {
-            $results[] = [
-                'status' => 'error',
-                'message' => "Erreur lors de l'ajout aux favoris: " . $favoriteResult['message']
-            ];
+            // Vérifier si c'est une erreur de "déjà ajouté aux favoris"
+            $errorMessage = isset($favoriteResult['data']['error']['message']) 
+                ? $favoriteResult['data']['error']['message'] 
+                : $favoriteResult['message'];
+            
+            if (strpos($errorMessage, 'already') !== false) {
+                $results[] = [
+                    'status' => 'info',
+                    'message' => "Déjà dans vos favoris: $url"
+                ];
+            } else {
+                $results[] = [
+                    'status' => 'error',
+                    'message' => "Erreur lors de l'ajout aux favoris: $errorMessage"
+                ];
+            }
         }
     } else {
+        // Note non trouvée
+        $errorMessage = isset($searchResult['message']) ? $searchResult['message'] : "Publication introuvable";
+        
         $results[] = [
             'status' => 'error',
-            'message' => "Publication introuvable sur Misskey: $url"
+            'message' => "Publication non trouvée sur le réseau fédéré: $url ($errorMessage)"
         ];
     }
-    */
     
-    // Pause pour éviter de surcharger l'API (à utiliser en production)
-    // usleep(200000); // 200 ms
+    // Pause pour éviter le rate limiting
+    usleep($config['delay_between_requests'] * 1000);
 }
 
 // Renvoyer les résultats

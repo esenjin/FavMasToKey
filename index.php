@@ -22,10 +22,13 @@ if (isset($_SESSION['messages'])) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" data-bs-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#7e57c2">
+    <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+    <meta name="description" content="FavMasToKey - Transférez vos favoris de Mastodon vers Misskey en quelques clics">
     <title>FavMasToKey - Transférer vos favoris de Mastodon vers Misskey</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
     <link rel="stylesheet" href="css/styles.css">
@@ -35,6 +38,7 @@ if (isset($_SESSION['messages'])) {
         <header class="text-center mb-5">
             <h1>FavMasToKey</h1>
             <p class="lead">Transférez vos favoris Mastodon vers Misskey en quelques clics</p>
+            <p><a href="doc.php" class="btn btn-sm btn-outline-primary">Documentation</a></p>
         </header>
 
         <!-- Messages d'alerte -->

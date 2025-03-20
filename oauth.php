@@ -40,33 +40,48 @@ if (!preg_match('/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/', $instance)) {
 // Stocker l'instance dans la session
 $_SESSION['misskey_instance'] = $instance;
 
-// En production, ici nous devrions vérifier si l'application est déjà enregistrée sur cette instance
-// Si ce n'est pas le cas, il faudrait l'enregistrer via l'API Misskey
-// Pour cette version initiale, nous utilisons des valeurs simulées
+// Vérifier si cette instance est déjà enregistrée
+$client_id = null;
+$client_secret = null;
+
+if (isset($app_data['instances'][$instance])) {
+    $client_id = $app_data['instances'][$instance]['client_id'];
+    $client_secret = $app_data['instances'][$instance]['client_secret'];
+} else {
+    // L'application n'est pas encore enregistrée, on l'enregistre
+    $registration = register_misskey_app($instance);
+    
+    if ($registration['success']) {
+        // Enregistrement réussi, stocker les informations
+        $client_id = $registration['client_id'];
+        $client_secret = $registration['client_secret'];
+        
+        // Sauvegarder dans le fichier de données
+        $app_data['instances'][$instance] = [
+            'client_id' => $client_id,
+            'client_secret' => $client_secret,
+            'registered_at' => time()
+        ];
+        
+        save_app_data();
+    } else {
+        // Échec de l'enregistrement
+        $_SESSION['messages'][] = [
+            'type' => 'danger',
+            'text' => 'Erreur lors de l\'enregistrement de l\'application sur ' . $instance . ': ' . $registration['message']
+        ];
+        header('Location: index.php');
+        exit;
+    }
+}
+
+// Stocker le client_secret dans la session pour l'utiliser plus tard
+$_SESSION['misskey_client_secret'] = $client_secret;
 
 // Générer l'URL d'autorisation
 try {
-    // REMARQUE: Pour une implémentation réelle, $config['client_id'] et $config['client_secret'] 
-    // devraient être stockés par instance car chaque instance Misskey nécessite une application distincte
-    
-    // Générer un état aléatoire pour la sécurité
-    $state = bin2hex(random_bytes(16));
-    $_SESSION['oauth_state'] = $state;
-    
-    // Construire l'URL de callback (doit correspondre à celle configurée dans l'application Misskey)
-    $callback_url = $config['app_url'] . '/callback.php';
-    
-    // Paramètres de la requête d'autorisation
-    $params = [
-        'client_id' => $config['client_id'] ?: 'DEMO_CLIENT_ID', // En production, utiliser une valeur réelle
-        'response_type' => 'code',
-        'redirect_uri' => $callback_url,
-        'scope' => 'write:favorites',
-        'state' => $state
-    ];
-    
-    // Construire l'URL d'autorisation
-    $auth_url = "https://{$instance}/oauth/authorize?" . http_build_query($params);
+    // Générer l'URL avec le client_id obtenu
+    $auth_url = generate_oauth_url($instance, $client_id);
     
     // Rediriger vers l'URL d'autorisation
     header('Location: ' . $auth_url);

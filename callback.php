@@ -40,83 +40,50 @@ if (!isset($_SESSION['misskey_instance']) || empty($_SESSION['misskey_instance']
     exit;
 }
 
-$instance = $_SESSION['misskey_instance'];
-$code = $_GET['code'];
-
-// En production, ici nous échangerions le code contre un token d'accès
-// Pour cette version initiale, nous simulons l'échange
-
-// Simulation : générer un token fictif
-// Dans une implémentation réelle, nous appellerions l'API Misskey pour obtenir un vrai token
-$_SESSION['misskey_token'] = 'DEMO_' . bin2hex(random_bytes(16));
-
-// Dans un cas réel, nous aurions un code similaire à celui-ci:
-/*
-// Construire l'URL pour l'échange du code
-$token_url = "https://{$instance}/oauth/token";
-
-// Paramètres de la requête
-$params = [
-    'client_id' => $config['client_id'],
-    'client_secret' => $config['client_secret'],
-    'grant_type' => 'authorization_code',
-    'code' => $code,
-    'redirect_uri' => $config['app_url'] . '/callback.php'
-];
-
-// Initialiser cURL
-$ch = curl_init();
-
-// Configurer la requête
-curl_setopt_array($ch, [
-    CURLOPT_URL => $token_url,
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_POST => true,
-    CURLOPT_POSTFIELDS => http_build_query($params),
-    CURLOPT_HTTPHEADER => [
-        'Content-Type: application/x-www-form-urlencoded'
-    ],
-    CURLOPT_TIMEOUT => 30,
-    CURLOPT_SSL_VERIFYPEER => true
-]);
-
-// Exécuter la requête
-$response = curl_exec($ch);
-$http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-$error = curl_error($ch);
-
-// Fermer la session cURL
-curl_close($ch);
-
-// Vérifier les erreurs
-if ($error || $http_code !== 200) {
+// Récupérer le client_secret depuis la session
+if (!isset($_SESSION['misskey_client_secret']) || empty($_SESSION['misskey_client_secret'])) {
     $_SESSION['messages'][] = [
         'type' => 'danger',
-        'text' => 'Erreur lors de l\'échange du code d\'autorisation: ' . ($error ?: 'HTTP ' . $http_code)
+        'text' => 'Informations d\'application manquantes. Veuillez recommencer.'
     ];
     header('Location: index.php');
     exit;
 }
 
-// Décoder la réponse
-$response_data = json_decode($response, true);
+$instance = $_SESSION['misskey_instance'];
+$code = $_GET['code'];
+$client_secret = $_SESSION['misskey_client_secret'];
 
-// Vérifier que le token est présent
-if (!isset($response_data['access_token']) || empty($response_data['access_token'])) {
+// Récupérer le client_id depuis les données d'application
+if (!isset($app_data['instances'][$instance]) || !isset($app_data['instances'][$instance]['client_id'])) {
     $_SESSION['messages'][] = [
         'type' => 'danger',
-        'text' => 'Aucun token d\'accès reçu. L\'authentification a échoué.'
+        'text' => 'Informations d\'application introuvables pour ' . $instance . '. Veuillez recommencer.'
+    ];
+    header('Location: index.php');
+    exit;
+}
+
+$client_id = $app_data['instances'][$instance]['client_id'];
+
+// Échanger le code contre un token d'accès
+$exchange_result = exchange_oauth_code($instance, $code, $client_id, $client_secret);
+
+if (!$exchange_result['success']) {
+    $_SESSION['messages'][] = [
+        'type' => 'danger',
+        'text' => 'Erreur lors de l\'échange du code d\'autorisation: ' . $exchange_result['message']
     ];
     header('Location: index.php');
     exit;
 }
 
 // Stocker le token dans la session
-$_SESSION['misskey_token'] = $response_data['access_token'];
-*/
+$_SESSION['misskey_token'] = $exchange_result['access_token'];
 
-// Nettoyer l'état OAuth
+// Nettoyer les données temporaires de la session
 unset($_SESSION['oauth_state']);
+unset($_SESSION['misskey_client_secret']);
 
 // Ajouter un message de succès
 $_SESSION['messages'][] = [
