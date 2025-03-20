@@ -167,162 +167,20 @@ function misskey_api_request($instance, $endpoint, $data, $token) {
 }
 
 /**
- * Enregistre une application sur l'instance Misskey
+ * Valide un jeton d'accès Misskey en effectuant une requête test
  * 
  * @param string $instance Instance Misskey
- * @return array Résultat de l'opération contenant client_id et client_secret
+ * @param string $token Jeton d'accès à valider
+ * @return array Résultat de la validation
  */
-function register_misskey_app($instance) {
-    global $config;
+function validate_misskey_token($instance, $token) {
+    // Endpoint pour vérifier si le token est valide (me/i est un bon endpoint de test)
+    $endpoint = '/api/i';
     
-    // URL de l'API pour créer une application
-    $url = "https://{$instance}/api/app/create";
+    // Effectuer la requête
+    $result = misskey_api_request($instance, $endpoint, [], $token);
     
-    // Construire l'URL de callback
-    $callback_url = $config['app_url'] . '/callback.php';
-    
-    // Données pour la création d'application
-    $data = [
-        'name' => $config['app_name'],
-        'description' => $config['app_description'],
-        'permission' => ['write:favorites'],
-        'callbackUrl' => $callback_url
-    ];
-    
-    // Initialiser cURL
-    $ch = curl_init();
-    
-    // Configurer la requête
-    curl_setopt_array($ch, [
-        CURLOPT_URL => $url,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode($data),
-        CURLOPT_HTTPHEADER => [
-            'Content-Type: application/json',
-            'User-Agent: FavMasToKey/' . $config['app_version']
-        ],
-        CURLOPT_TIMEOUT => $config['timeout'],
-        CURLOPT_SSL_VERIFYPEER => true
-    ]);
-    
-    // Exécuter la requête
-    $response = curl_exec($ch);
-    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $error = curl_error($ch);
-    
-    // Fermer la session cURL
-    curl_close($ch);
-    
-    // Vérifier les erreurs
-    if ($error) {
-        return [
-            'success' => false,
-            'message' => 'Erreur cURL: ' . $error,
-            'http_code' => $http_code
-        ];
-    }
-    
-    // Décoder la réponse
-    $response_data = json_decode($response, true);
-    
-    // Vérifier si la requête a réussi
-    if ($http_code >= 200 && $http_code < 300 && isset($response_data['id'])) {
-        return [
-            'success' => true,
-            'client_id' => $response_data['id'],
-            'client_secret' => $response_data['secret'],
-            'http_code' => $http_code
-        ];
-    } else {
-        return [
-            'success' => false,
-            'message' => isset($response_data['error']) ? $response_data['error'] : 'Erreur API Misskey',
-            'http_code' => $http_code,
-            'data' => $response_data
-        ];
-    }
-}
-
-/**
- * Échange un code d'autorisation contre un token d'accès
- * 
- * @param string $instance Instance Misskey
- * @param string $code Code d'autorisation reçu du serveur OAuth
- * @param string $client_id ID de l'application
- * @param string $client_secret Secret de l'application
- * @return array Résultat de l'opération contenant le token d'accès
- */
-function exchange_oauth_code($instance, $code, $client_id, $client_secret) {
-    global $config;
-    
-    // URL pour l'échange du code
-    $url = "https://{$instance}/oauth/token";
-    
-    // Construire l'URL de callback (doit correspondre à celle utilisée pour l'autorisation)
-    $callback_url = $config['app_url'] . '/callback.php';
-    
-    // Données pour l'échange du code
-    $data = [
-        'client_id' => $client_id,
-        'client_secret' => $client_secret,
-        'grant_type' => 'authorization_code',
-        'code' => $code,
-        'redirect_uri' => $callback_url
-    ];
-    
-    // Initialiser cURL
-    $ch = curl_init();
-    
-    // Configurer la requête
-    curl_setopt_array($ch, [
-        CURLOPT_URL => $url,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => http_build_query($data),
-        CURLOPT_HTTPHEADER => [
-            'Content-Type: application/x-www-form-urlencoded',
-            'User-Agent: FavMasToKey/' . $config['app_version']
-        ],
-        CURLOPT_TIMEOUT => $config['timeout'],
-        CURLOPT_SSL_VERIFYPEER => true
-    ]);
-    
-    // Exécuter la requête
-    $response = curl_exec($ch);
-    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $error = curl_error($ch);
-    
-    // Fermer la session cURL
-    curl_close($ch);
-    
-    // Vérifier les erreurs
-    if ($error) {
-        return [
-            'success' => false,
-            'message' => 'Erreur cURL: ' . $error,
-            'http_code' => $http_code
-        ];
-    }
-    
-    // Décoder la réponse
-    $response_data = json_decode($response, true);
-    
-    // Vérifier si la requête a réussi et si un token est présent
-    if ($http_code >= 200 && $http_code < 300 && isset($response_data['access_token'])) {
-        return [
-            'success' => true,
-            'access_token' => $response_data['access_token'],
-            'http_code' => $http_code
-        ];
-    } else {
-        return [
-            'success' => false,
-            'message' => isset($response_data['error']) ? $response_data['error'] : 'Erreur lors de l\'échange du code',
-            'http_code' => $http_code,
-            'data' => $response_data
-        ];
-    }
+    return $result;
 }
 
 /**
@@ -371,37 +229,4 @@ function add_to_favorites($instance, $note_id, $token) {
     $result = misskey_api_request($instance, $endpoint, $data, $token);
     
     return $result;
-}
-
-/**
- * Génère une URL d'autorisation OAuth pour Misskey
- * 
- * @param string $instance Instance Misskey
- * @param string $client_id ID de l'application
- * @return string URL d'autorisation
- */
-function generate_oauth_url($instance, $client_id) {
-    global $config;
-    
-    // Générer un état aléatoire pour la sécurité
-    $state = bin2hex(random_bytes(16));
-    $_SESSION['oauth_state'] = $state;
-    $_SESSION['misskey_instance'] = $instance;
-    
-    // Construire l'URL de callback
-    $callback_url = $config['app_url'] . '/callback.php';
-    
-    // Paramètres de la requête d'autorisation
-    $params = [
-        'client_id' => $client_id,
-        'response_type' => 'code',
-        'redirect_uri' => $callback_url,
-        'scope' => 'write:favorites',
-        'state' => $state
-    ];
-    
-    // Construire l'URL d'autorisation
-    $auth_url = "https://{$instance}/oauth/authorize?" . http_build_query($params);
-    
-    return $auth_url;
 }

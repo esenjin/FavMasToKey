@@ -24,6 +24,12 @@ RewriteEngine On
     Deny from all
 </FilesMatch>
 
+# Désactiver l'accès aux anciens fichiers d'authentification (qui n'existent plus)
+<FilesMatch "^(oauth\.php|callback\.php)$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
 # Désactiver l'affichage du contenu des répertoires
 Options -Indexes
 

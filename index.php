@@ -14,6 +14,78 @@ require_once 'includes/functions.php';
 $is_authenticated = isset($_SESSION['misskey_token']) && !empty($_SESSION['misskey_token']);
 $instance = isset($_SESSION['misskey_instance']) ? $_SESSION['misskey_instance'] : '';
 
+// Traiter le formulaire de connexion Misskey
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'connect_token') {
+    if (isset($_POST['misskey_instance']) && isset($_POST['misskey_token'])) {
+        $instance = trim($_POST['misskey_instance']);
+        $token = trim($_POST['misskey_token']);
+        
+        // Vérifier que l'instance et le token sont valides
+        if (empty($instance) || empty($token)) {
+            $_SESSION['messages'][] = [
+                'type' => 'danger',
+                'text' => 'Veuillez renseigner à la fois l\'instance Misskey et le jeton d\'accès.'
+            ];
+        } else {
+            // Valider le format de l'instance
+            $instance = preg_replace('/^https?:\/\//', '', $instance);
+            $instance = rtrim($instance, '/');
+            
+            if (!preg_match('/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/', $instance)) {
+                $_SESSION['messages'][] = [
+                    'type' => 'danger',
+                    'text' => 'L\'URL de l\'instance Misskey semble invalide.'
+                ];
+            } else {
+                // Vérifier la validité du token en effectuant une requête test
+                $validate_result = validate_misskey_token($instance, $token);
+                
+                if ($validate_result['success']) {
+                    // Stocker le token et l'instance dans la session
+                    $_SESSION['misskey_token'] = $token;
+                    $_SESSION['misskey_instance'] = $instance;
+                    
+                    $_SESSION['messages'][] = [
+                        'type' => 'success',
+                        'text' => 'Connecté avec succès à ' . $instance . '.'
+                    ];
+                    
+                    // Rediriger vers l'étape 3
+                    header('Location: index.php#step3');
+                    exit;
+                } else {
+                    $_SESSION['messages'][] = [
+                        'type' => 'danger',
+                        'text' => 'Le jeton d\'accès semble invalide ou a expiré.',
+                        'details' => isset($validate_result['message']) ? $validate_result['message'] : 'Erreur inconnue'
+                    ];
+                }
+            }
+        }
+    } else {
+        $_SESSION['messages'][] = [
+            'type' => 'danger',
+            'text' => 'Données manquantes.'
+        ];
+    }
+}
+
+// Traitement de la déconnexion
+if (isset($_GET['action']) && $_GET['action'] === 'logout') {
+    // Supprimer les informations d'authentification
+    unset($_SESSION['misskey_token']);
+    unset($_SESSION['misskey_instance']);
+    
+    $_SESSION['messages'][] = [
+        'type' => 'info',
+        'text' => 'Vous avez été déconnecté.'
+    ];
+    
+    // Rediriger vers la page d'accueil
+    header('Location: index.php');
+    exit;
+}
+
 // Initialiser les messages
 $messages = [];
 if (isset($_SESSION['messages'])) {
@@ -46,6 +118,13 @@ if (isset($_SESSION['messages'])) {
             <?php foreach ($messages as $message): ?>
                 <div class="alert alert-<?php echo $message['type']; ?> alert-dismissible fade show" role="alert">
                     <?php echo $message['text']; ?>
+                    <?php if (isset($message['details']) && ENVIRONMENT === 'development'): ?>
+                        <hr>
+                        <details>
+                            <summary>Détails techniques (mode développement)</summary>
+                            <pre class="mt-2 p-2 bg-dark text-light"><?php echo htmlspecialchars($message['details']); ?></pre>
+                        </details>
+                    <?php endif; ?>
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fermer"></button>
                 </div>
             <?php endforeach; ?>
@@ -89,12 +168,36 @@ if (isset($_SESSION['messages'])) {
                                 
                                 <div id="file-summary" class="alert alert-info mb-4"></div>
                                 
-                                <form id="misskey-form" class="mt-4">
+                                <div class="card bg-light mb-4">
+                                    <div class="card-body">
+                                        <h5>Comment obtenir un jeton d'accès Misskey ?</h5>
+                                        <ol>
+                                            <li>Connectez-vous à votre compte Misskey</li>
+                                            <li>Allez dans <strong>Paramètres</strong> > <strong>API</strong></li>
+                                            <li>Cliquez sur <strong>Générer un nouveau jeton d'accès</strong></li>
+                                            <li>Donnez un nom à votre jeton (ex: "FavMasToKey")</li>
+                                            <li>Sélectionnez uniquement la permission <strong>i/favorites/create</strong> (pour ajouter aux favoris)</li>
+                                            <li>Cliquez sur <strong>Générer</strong> et copiez le jeton</li>
+                                        </ol>
+                                        <div class="alert alert-warning mt-2 mb-0">
+                                            <strong>Important :</strong> Conservez ce jeton en lieu sûr. FavMasToKey ne stocke pas votre jeton de manière permanente, mais uniquement dans votre session de navigation.
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <form id="misskey-form" method="post" class="mt-4">
+                                    <input type="hidden" name="action" value="connect_token">
                                     <div class="mb-3">
                                         <label for="misskey-instance" class="form-label">Instance Misskey</label>
-                                        <input type="url" class="form-control" id="misskey-instance" name="misskey_instance" 
-                                               placeholder="https://misskey.io" required>
-                                        <div class="form-text">Entrez l'URL complète de votre instance Misskey (ex: https://misskey.io)</div>
+                                        <input type="text" class="form-control" id="misskey-instance" name="misskey_instance" 
+                                               placeholder="misskey.io" required>
+                                        <div class="form-text">Entrez le nom de domaine de votre instance Misskey (ex: misskey.io)</div>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label for="misskey-token" class="form-label">Jeton d'accès</label>
+                                        <input type="password" class="form-control" id="misskey-token" name="misskey_token" 
+                                               placeholder="Votre jeton d'accès Misskey" required>
+                                        <div class="form-text">Collez le jeton d'accès généré dans les paramètres de votre compte Misskey</div>
                                     </div>
                                     <button type="submit" class="btn btn-primary">Se connecter à Misskey</button>
                                     <button type="button" class="btn btn-link" id="back-to-step1">Retour</button>
@@ -110,6 +213,9 @@ if (isset($_SESSION['messages'])) {
                                 <div class="alert alert-success mb-4">
                                     <strong>Connecté à <?php echo htmlspecialchars($instance); ?></strong>
                                     <p class="mb-0">Vous êtes authentifié et prêt à importer vos favoris.</p>
+                                    <div class="mt-2">
+                                        <a href="index.php?action=logout" class="btn btn-sm btn-outline-dark">Se déconnecter</a>
+                                    </div>
                                 </div>
                                 <?php endif; ?>
                                 

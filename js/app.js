@@ -6,7 +6,6 @@
 document.addEventListener('DOMContentLoaded', function() {
     // Éléments DOM
     const uploadForm = document.getElementById('upload-form');
-    const misskeyForm = document.getElementById('misskey-form');
     const jsonFileInput = document.getElementById('json-file');
     const step1 = document.getElementById('step1');
     const step2 = document.getElementById('step2');
@@ -130,32 +129,25 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     
-    // Gérer la connexion à Misskey
-    if (misskeyForm) {
-        misskeyForm.addEventListener('submit', function(e) {
-            e.preventDefault();
+    // Vérifier si nous sommes à l'étape 3 (basé sur l'ancre dans l'URL)
+    if (window.location.hash === '#step3' && document.getElementById('step3')) {
+        // Récupérer les favoris du localStorage
+        if (localStorage.getItem('favmastokey_favorites')) {
+            favoritesList = JSON.parse(localStorage.getItem('favmastokey_favorites'));
+            totalItems = favoritesList.length;
             
-            const instanceInput = document.getElementById('misskey-instance');
-            let instance = instanceInput.value.trim();
+            // Montrer l'étape 3
+            step1.classList.add('d-none');
+            step2.classList.add('d-none');
+            step3.classList.remove('d-none');
             
-            // Vérifier que l'instance est valide
-            if (!instance) {
-                alert('Veuillez entrer l\'URL de votre instance Misskey.');
-                return;
+            // Récupérer les données de migration du localStorage
+            if (localStorage.getItem('favmastokey_migration')) {
+                migration = JSON.parse(localStorage.getItem('favmastokey_migration'));
+                currentIndex = migration.progress.current;
+                updateProgress(migration.progress.percentage);
             }
-            
-            // Supprimer le protocole et les slash de fin si présents
-            instance = instance.replace(/^https?:\/\//, '').replace(/\/$/, '');
-            
-            // Vérifier que l'URL semble valide
-            if (!/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(instance)) {
-                alert('L\'URL de l\'instance Misskey semble invalide.');
-                return;
-            }
-            
-            // Rediriger vers l'authentification OAuth
-            window.location.href = `oauth.php?instance=${encodeURIComponent(instance)}`;
-        });
+        }
     }
     
     /**

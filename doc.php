@@ -63,9 +63,18 @@ require_once 'includes/config.php';
                             <h4>2.2 Connexion à votre compte Misskey</h4>
                             <ol>
                                 <li>Entrez l'URL de votre instance Misskey (ex: misskey.io)</li>
-                                <li>Cliquez sur "Se connecter à Misskey"</li>
-                                <li>Vous serez redirigé vers votre instance Misskey pour autoriser l'application</li>
-                                <li>Suivez les instructions à l'écran pour autoriser FavMasToKey</li>
+                                <li>Générez un jeton d'accès depuis les paramètres de votre compte Misskey:
+                                    <ol type="a">
+                                        <li>Connectez-vous à votre compte Misskey</li>
+                                        <li>Allez dans <strong>Paramètres</strong> > <strong>API</strong></li>
+                                        <li>Cliquez sur <strong>Générer un nouveau jeton d'accès</strong></li>
+                                        <li>Donnez un nom à votre jeton (ex: "FavMasToKey")</li>
+                                        <li>Sélectionnez uniquement la permission <strong>i/favorites/create</strong> (pour ajouter aux favoris)</li>
+                                        <li>Cliquez sur <strong>Générer</strong> et copiez le jeton</li>
+                                    </ol>
+                                </li>
+                                <li>Collez le jeton d'accès dans le champ correspondant</li>
+                                <li>Cliquez sur "Se connecter à Misskey" pour continuer</li>
                             </ol>
                             
                             <h4>2.3 Migration des favoris</h4>
@@ -90,17 +99,19 @@ require_once 'includes/config.php';
                             <p>Solution : Malheureusement, il n'y a pas de solution simple pour ce problème, car il s'agit d'une limitation du réseau fédéré. Vous pouvez essayer de visiter manuellement les URLs qui ont échoué.</p>
                             
                             <h4>3.2 Erreurs d'authentification</h4>
-                            <p>Si vous rencontrez des problèmes lors de l'authentification avec Misskey :</p>
+                            <p>Si vous rencontrez des problèmes avec votre jeton d'accès :</p>
                             <ul>
-                                <li>Vérifiez que vous êtes bien connecté à votre compte Misskey</li>
-                                <li>Assurez-vous que vous autorisez les cookies tiers dans votre navigateur</li>
-                                <li>Essayez de vous déconnecter puis de vous reconnecter à votre compte Misskey</li>
+                                <li>Vérifiez que vous avez copié le jeton entier et sans espaces supplémentaires</li>
+                                <li>Assurez-vous d'avoir sélectionné les permissions correctes lors de la génération du jeton</li>
+                                <li>Essayez de générer un nouveau jeton d'accès</li>
+                                <li>Vérifiez que votre instance Misskey est accessible et fonctionne correctement</li>
                             </ul>
                             
                             <h4>3.3 Migration interrompue</h4>
                             <p>Si votre migration est interrompue (par exemple, en fermant l'onglet ou en perdant la connexion Internet), FavMasToKey peut la reprendre :</p>
                             <ul>
                                 <li>Retournez simplement sur la page de FavMasToKey</li>
+                                <li>Authentifiez-vous à nouveau si nécessaire</li>
                                 <li>L'application détectera automatiquement la migration en cours</li>
                                 <li>Confirmez que vous souhaitez reprendre là où vous vous êtes arrêté</li>
                             </ul>
@@ -116,7 +127,7 @@ require_once 'includes/config.php';
                         <p>FavMasToKey fonctionne en suivant ces étapes :</p>
                         <ol>
                             <li><strong>Analyse du fichier JSON</strong> - L'application extrait les URLs des favoris depuis votre fichier Mastodon</li>
-                            <li><strong>Authentification OAuth</strong> - L'application s'enregistre auprès de votre instance Misskey et obtient votre autorisation</li>
+                            <li><strong>Authentification par jeton</strong> - L'application utilise le jeton d'accès que vous avez généré pour s'authentifier auprès de votre instance Misskey</li>
                             <li><strong>Recherche fédérée</strong> - Pour chaque favori, l'application recherche la publication équivalente sur le réseau fédéré</li>
                             <li><strong>Ajout aux favoris</strong> - Si la publication est trouvée, elle est ajoutée à vos favoris Misskey</li>
                         </ol>
@@ -125,7 +136,7 @@ require_once 'includes/config.php';
                         <p>FavMasToKey a été conçu en mettant l'accent sur la confidentialité et la sécurité :</p>
                         <ul>
                             <li>Aucune donnée n'est stockée sur le serveur, tout est traité localement dans votre navigateur</li>
-                            <li>Les tokens d'authentification sont temporaires et ne sont stockés que pendant la durée de votre session</li>
+                            <li>Les jetons d'accès sont temporaires et ne sont stockés que pendant la durée de votre session</li>
                             <li>Le code est open source et peut être audité</li>
                             <li>L'application ne demande que les permissions minimales nécessaires (ajouter aux favoris)</li>
                         </ul>
