@@ -38,10 +38,10 @@ $config = [
     'misskey_api_endpoint' => '/api/notes/favorites/create',
     
     // Paramètres pour le traitement
-    'batch_size' => 10,    // Nombre de favoris à traiter en une fois
-    'timeout' => 30,       // Timeout des requêtes en secondes
+    'batch_size' => 5,    // Nombre de favoris à traiter en une fois
+    'timeout' => 45,       // Timeout des requêtes en secondes
     'max_retries' => 3,    // Nombre maximal de tentatives par favori
-    'delay_between_requests' => 500 // Délai entre les requêtes en millisecondes (pour éviter le rate limiting)
+    'delay_between_requests' => 2000 // Délai entre les requêtes en millisecondes (pour éviter le rate limiting)
 ];
 
 // Session

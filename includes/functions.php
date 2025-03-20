@@ -217,6 +217,7 @@ function validate_misskey_token($instance, $token) {
 
 /**
  * Recherche une note Mastodon sur le réseau fédéré de Misskey
+ * Utilise l'endpoint ap/show qui s'est avéré le plus fiable avec différentes instances
  * 
  * @param string $instance Instance Misskey
  * @param string $url URL de la publication Mastodon
@@ -224,17 +225,48 @@ function validate_misskey_token($instance, $token) {
  * @return array Résultat de la recherche
  */
 function search_federated_note($instance, $url, $token) {
-    // Endpoint de recherche
-    $endpoint = '/api/notes/search-by-url';
-    
-    // Données pour la recherche
+    // Méthode principale: Utiliser ap/show qui fonctionne avec la plupart des instances
+    $endpoint = '/api/ap/show';
     $data = [
-        'url' => $url
+        'uri' => $url
     ];
     
     // Effectuer la requête
     $result = misskey_api_request($instance, $endpoint, $data, $token);
     
+    // Si la méthode principale a réussi, retourner le résultat
+    if ($result['success'] && isset($result['data']) && !empty($result['data'])) {
+        return $result;
+    }
+    
+    // Méthode de secours 1: Essayer search-by-url (ancienne méthode)
+    $fallback_result = misskey_api_request($instance, '/api/notes/search-by-url', ['url' => $url], $token);
+    
+    if ($fallback_result['success'] && isset($fallback_result['data']) && !empty($fallback_result['data'])) {
+        return $fallback_result;
+    }
+    
+    // Méthode de secours 2: Extraction et recherche par ID distant
+    $urlParts = parse_url($url);
+    $pathParts = isset($urlParts['path']) ? explode('/', trim($urlParts['path'], '/')) : [];
+    
+    if (count($pathParts) >= 4 && $pathParts[count($pathParts) - 2] === 'statuses') {
+        $statusId = end($pathParts);
+        $username = $pathParts[count($pathParts) - 3];
+        $acctDomain = isset($urlParts['host']) ? $urlParts['host'] : '';
+        
+        if ($statusId && $username && $acctDomain) {
+            $remoteId = "https://{$acctDomain}/users/{$username}/statuses/{$statusId}";
+            
+            $remote_result = misskey_api_request($instance, '/api/notes/show', ['uri' => $remoteId], $token);
+            
+            if ($remote_result['success'] && isset($remote_result['data']) && !empty($remote_result['data'])) {
+                return $remote_result;
+            }
+        }
+    }
+    
+    // Si aucune méthode n'a fonctionné, retourner le résultat de la méthode principale
     return $result;
 }
 
