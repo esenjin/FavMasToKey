@@ -54,10 +54,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                     header('Location: index.php#step3');
                     exit;
                 } else {
+                    // Formater le message d'erreur correctement
+                    $errorDetails = isset($validate_result['message']) ? $validate_result['message'] : 'Erreur inconnue';
+                    // Si le message est un tableau, le convertir en chaîne JSON
+                    if (is_array($errorDetails)) {
+                        $errorDetails = json_encode($errorDetails, JSON_PRETTY_PRINT);
+                    }
+                    
                     $_SESSION['messages'][] = [
                         'type' => 'danger',
-                        'text' => 'Le jeton d\'accès semble invalide ou a expiré.',
-                        'details' => isset($validate_result['message']) ? $validate_result['message'] : 'Erreur inconnue'
+                        'text' => 'Le jeton d\'accès semble invalide ou a expiré. Vérifiez que vous avez bien accordé la permission "i/favorites/create".',
+                        'details' => $errorDetails
                     ];
                 }
             }
@@ -176,9 +183,18 @@ if (isset($_SESSION['messages'])) {
                                             <li>Allez dans <strong>Paramètres</strong> > <strong>API</strong></li>
                                             <li>Cliquez sur <strong>Générer un nouveau jeton d'accès</strong></li>
                                             <li>Donnez un nom à votre jeton (ex: "FavMasToKey")</li>
-                                            <li>Sélectionnez uniquement la permission <strong>i/favorites/create</strong> (pour ajouter aux favoris)</li>
+                                            <li>Accordez <strong>toutes</strong> les permissions suivantes :
+                                                <ul class="mt-2">
+                                                    <li><code>Afficher les informations du compte</code></li>
+                                                    <li><code>Afficher les favoris</code></li>
+                                                    <li><code>Gérer les favoris</code></li>
+                                                </ul>
+                                            </li>
                                             <li>Cliquez sur <strong>Générer</strong> et copiez le jeton</li>
                                         </ol>
+                                        <div class="alert alert-info mt-2">
+                                            <strong>Conseil :</strong> Si vous continuez à rencontrer des erreurs de permission, essayez d'accorder des permissions supplémentaires. Les exigences peuvent varier légèrement selon les versions de Misskey.
+                                        </div>
                                         <div class="alert alert-warning mt-2 mb-0">
                                             <strong>Important :</strong> Conservez ce jeton en lieu sûr. FavMasToKey ne stocke pas votre jeton de manière permanente, mais uniquement dans votre session de navigation.
                                         </div>

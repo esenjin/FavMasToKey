@@ -44,33 +44,6 @@ $config = [
     'delay_between_requests' => 500 // Délai entre les requêtes en millisecondes (pour éviter le rate limiting)
 ];
 
-// Fichier de stockage des données d'application - Plus utilisé pour OAuth mais conservé pour compatibilité
-$app_data_file = __DIR__ . '/app_data.php';
-
-// Charger ou créer le fichier de données d'application
-if (file_exists($app_data_file)) {
-    include $app_data_file;
-} else {
-    // Structure initiale pour les données d'application
-    $app_data = [
-        'instances' => []
-    ];
-    
-    // Créer le fichier avec une structure protégée
-    $app_data_content = "<?php\n// Généré automatiquement - Ne pas modifier manuellement\nif (!defined('FAVMASTOKEY')) { die('Accès direct interdit'); }\n\$app_data = " . var_export($app_data, true) . ";\n?>";
-    file_put_contents($app_data_file, $app_data_content);
-}
-
-/**
- * Sauvegarde les données d'application
- */
-function save_app_data() {
-    global $app_data, $app_data_file;
-    
-    $app_data_content = "<?php\n// Généré automatiquement - Ne pas modifier manuellement\nif (!defined('FAVMASTOKEY')) { die('Accès direct interdit'); }\n\$app_data = " . var_export($app_data, true) . ";\n?>";
-    file_put_contents($app_data_file, $app_data_content);
-}
-
 // Session
 session_start();
 

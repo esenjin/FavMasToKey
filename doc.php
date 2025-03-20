@@ -69,7 +69,13 @@ require_once 'includes/config.php';
                                         <li>Allez dans <strong>Paramètres</strong> > <strong>API</strong></li>
                                         <li>Cliquez sur <strong>Générer un nouveau jeton d'accès</strong></li>
                                         <li>Donnez un nom à votre jeton (ex: "FavMasToKey")</li>
-                                        <li>Sélectionnez uniquement la permission <strong>i/favorites/create</strong> (pour ajouter aux favoris)</li>
+                                        <li>Accordez les permissions suivantes :
+                                            <ul>
+                                                <li><strong>Afficher les informations du compte</strong></li>
+                                                <li><strong>Afficher les favoris</strong></li>
+                                                <li><strong>Gérer les favoris</strong></li>
+                                            </ul>
+                                        </li>
                                         <li>Cliquez sur <strong>Générer</strong> et copiez le jeton</li>
                                     </ol>
                                 </li>

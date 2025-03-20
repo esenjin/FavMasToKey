@@ -10,6 +10,40 @@ define('FAVMASTOKEY', true);
 require_once 'includes/config.php';
 require_once 'includes/functions.php';
 
+// Traitement des actions AVANT tout envoi de contenu HTML
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (isset($_POST['reset_session'])) {
+        // Conserver l'ID de session pour les messages
+        $old_session_id = session_id();
+        
+        // Détruire la session
+        session_destroy();
+        
+        // Redémarrer une nouvelle session
+        session_start();
+        
+        $session_message = 'Session réinitialisée. Ancien ID: ' . $old_session_id . ', Nouvel ID: ' . session_id();
+    }
+    
+    if (isset($_POST['test_connection']) && ENVIRONMENT === 'development') {
+        if (isset($_SESSION['misskey_token']) && isset($_SESSION['misskey_instance'])) {
+            $test_result = validate_misskey_token($_SESSION['misskey_instance'], $_SESSION['misskey_token']);
+            
+            if ($test_result['success']) {
+                $connection_message = 'Connexion à l\'API Misskey réussie!';
+                $connection_status = 'success';
+                $connection_data = isset($test_result['data']) ? $test_result['data'] : null;
+            } else {
+                $connection_message = 'Échec de la connexion à l\'API Misskey: ' . (is_string($test_result['message']) ? $test_result['message'] : json_encode($test_result['message']));
+                $connection_status = 'danger';
+            }
+        } else {
+            $connection_message = 'Aucun token ou instance disponible dans la session.';
+            $connection_status = 'warning';
+        }
+    }
+}
+
 // Fonction pour tester si une URL est accessible
 function test_url($url) {
     $ch = curl_init($url);
@@ -36,14 +70,14 @@ if (isset($_SESSION['misskey_token']) && isset($_SESSION['misskey_instance'])) {
         $misskey_api_details = 'Token valide, API accessible';
     } else {
         $misskey_api_status = 'Erreur';
-        $misskey_api_details = isset($token_test['message']) ? $token_test['message'] : 'Erreur inconnue';
+        $misskey_api_details = isset($token_test['message']) ? (is_string($token_test['message']) ? $token_test['message'] : json_encode($token_test['message'])) : 'Erreur inconnue';
     }
 }
 
 // Test de connexion à l'API process.php
+// Remarque : process.php accepte seulement les requêtes POST, donc un échec avec HTTP 405 est normal ici
 $process_url = $root_url . '/process.php';
 $process_status = test_url($process_url);
-
 ?>
 <!DOCTYPE html>
 <html lang="fr" data-bs-theme="dark">
@@ -84,7 +118,9 @@ $process_status = test_url($process_url);
                             <dt class="col-sm-3">Test de l'API process.php</dt>
                             <dd class="col-sm-9">
                                 <?php 
-                                if ($process_status >= 200 && $process_status < 400) {
+                                if ($process_status === 405) {
+                                    echo '<span class="badge bg-success">OK (405)</span> - L\'API process.php n\'accepte que les requêtes POST';
+                                } elseif ($process_status >= 200 && $process_status < 400) {
                                     echo '<span class="badge bg-success">OK (' . $process_status . ')</span>';
                                 } else {
                                     echo '<span class="badge bg-danger">Échec (' . $process_status . ')</span> - L\'API process.php n\'est pas accessible';
@@ -179,36 +215,18 @@ $process_status = test_url($process_url);
                         </form>
                         
                         <?php
-                        // Traitement des actions
-                        if (isset($_POST['reset_session'])) {
-                            // Conserver l'ID de session pour les messages
-                            $old_session_id = session_id();
-                            
-                            // Détruire la session et en démarrer une nouvelle
-                            session_destroy();
-                            session_start();
-                            
-                            echo '<div class="alert alert-success">Session réinitialisée. Ancien ID: ' . $old_session_id . ', Nouvel ID: ' . session_id() . '</div>';
+                        // Afficher les messages des actions traitées au début du script
+                        if (isset($session_message)) {
+                            echo '<div class="alert alert-success">' . $session_message . '</div>';
                         }
                         
-                        if (isset($_POST['test_connection']) && ENVIRONMENT === 'development') {
-                            if (isset($_SESSION['misskey_token']) && isset($_SESSION['misskey_instance'])) {
-                                $test_result = validate_misskey_token($_SESSION['misskey_instance'], $_SESSION['misskey_token']);
-                                
-                                if ($test_result['success']) {
-                                    echo '<div class="alert alert-success">Connexion à l\'API Misskey réussie!</div>';
-                                    
-                                    if (ENVIRONMENT === 'development' && isset($test_result['data'])) {
-                                        echo '<pre class="bg-dark text-light p-3">';
-                                        print_r($test_result['data']);
-                                        echo '</pre>';
-                                    }
-                                    
-                                } else {
-                                    echo '<div class="alert alert-danger">Échec de la connexion à l\'API Misskey: ' . htmlspecialchars($test_result['message']) . '</div>';
-                                }
-                            } else {
-                                echo '<div class="alert alert-warning">Aucun token ou instance disponible dans la session.</div>';
+                        if (isset($connection_message)) {
+                            echo '<div class="alert alert-' . $connection_status . '">' . $connection_message . '</div>';
+                            
+                            if (ENVIRONMENT === 'development' && isset($connection_data)) {
+                                echo '<pre class="bg-dark text-light p-3">';
+                                print_r($connection_data);
+                                echo '</pre>';
                             }
                         }
                         ?>
@@ -225,7 +243,13 @@ $process_status = test_url($process_url);
                         
                         <ol>
                             <li>Vérifiez que vous avez copié correctement le jeton d'accès complet, sans espaces supplémentaires.</li>
-                            <li>Assurez-vous que vous avez accordé la permission <code>i/favorites/create</code> lors de la création du jeton.</li>
+                            <li>Assurez-vous que vous avez accordé les permissions suivantes :
+                                <ul>
+                                    <li><strong>Afficher les informations du compte</strong></li>
+                                    <li><strong>Afficher les favoris</strong></li>
+                                    <li><strong>Gérer les favoris</strong></li>
+                                </ul>
+                            </li>
                             <li>Essayez de générer un nouveau jeton d'accès depuis votre instance Misskey.</li>
                             <li>Vérifiez que votre instance Misskey est accessible et fonctionne correctement.</li>
                         </ol>

@@ -174,13 +174,45 @@ function misskey_api_request($instance, $endpoint, $data, $token) {
  * @return array Résultat de la validation
  */
 function validate_misskey_token($instance, $token) {
-    // Endpoint pour vérifier si le token est valide (me/i est un bon endpoint de test)
-    $endpoint = '/api/i';
+    // Test basique de connexion avec un simple ping
+    $ping_result = misskey_api_request($instance, '/api/ping', [], $token);
     
-    // Effectuer la requête
-    $result = misskey_api_request($instance, $endpoint, [], $token);
+    if (!$ping_result['success']) {
+        return $ping_result;
+    }
     
-    return $result;
+    // Test de récupération d'informations du compte actuel (permission la plus basique)
+    $account_test = misskey_api_request($instance, '/api/i', [], $token);
+    
+    if (!$account_test['success']) {
+        return [
+            'success' => false,
+            'message' => 'Le jeton est valide mais n\'a pas accès aux informations du compte. Assurez-vous d\'avoir accordé la permission "Afficher les informations du compte".',
+            'data' => $account_test['data']
+        ];
+    }
+    
+    // Test de validation pour vérifier la permission d'ajouter aux favoris
+    // On n'a pas besoin d'ajouter un favori réel, juste de vérifier si on peut voir les favoris
+    $favorites_test = misskey_api_request($instance, '/api/i/favorites', ['limit' => 1], $token);
+    
+    if (!$favorites_test['success']) {
+        return [
+            'success' => false,
+            'message' => 'Le jeton est valide mais n\'a pas accès aux favoris. Assurez-vous d\'avoir accordé les permissions "Afficher les favoris" et "Gérer les favoris".',
+            'data' => $favorites_test['data']
+        ];
+    }
+    
+    // Tout est bon
+    return [
+        'success' => true,
+        'message' => 'Jeton valide avec toutes les permissions nécessaires',
+        'data' => [
+            'account' => isset($account_test['data']['username']) ? $account_test['data']['username'] : 'Compte validé',
+            'ping' => $ping_result['data']
+        ]
+    ];
 }
 
 /**
