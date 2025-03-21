@@ -237,14 +237,23 @@ if (isset($_SESSION['messages'])) {
                                 
                                 <div class="form-check form-switch mb-3">
                                     <input class="form-check-input" type="checkbox" id="slow-mode">
-                                    <label class="form-check-label" for="slow-mode">Mode lent</label>
+                                    <label class="form-check-label" for="slow-mode">Mode ultra-lent</label>
                                     <div class="form-text">Activez cette option pour les instances Misskey avec des limitations d'API strictes</div>
                                 </div>
                                 
+                                <div id="slow-mode-options" class="mb-4 d-none">
+                                    <label for="slow-mode-delay" class="form-label">Délai entre les requêtes : <span id="delay-value">30</span> secondes</label>
+                                    <input type="range" class="form-range" id="slow-mode-delay" min="10" max="60" step="5" value="30">
+                                    <div class="d-flex justify-content-between small text-muted">
+                                        <span>10s (plus rapide)</span>
+                                        <span>60s (plus lent)</span>
+                                    </div>
+                                </div>
+                                
                                 <div id="slow-mode-warning" class="alert alert-warning mb-4 d-none">
-                                    <strong>Mode lent activé</strong>
-                                    <p>Le mode lent ajoute des délais supplémentaires entre les requêtes et réduit le nombre de favoris traités simultanément. Cela rend l'importation beaucoup plus lente mais réduit considérablement le risque de blocage par l'API.</p>
-                                    <p class="mb-0">Recommandé si vous rencontrez des erreurs de limite de taux (rate limit) ou si votre instance Misskey est très stricte sur le nombre de requêtes autorisées.</p>
+                                    <strong>Mode ultra-lent activé</strong>
+                                    <p>Ce mode ajoute des délais très importants entre les requêtes (30 secondes par défaut) et ne traite qu'un seul favori à la fois. Cela rend l'importation beaucoup plus lente mais évite presque complètement le risque de blocage par l'API.</p>
+                                    <p class="mb-0">Recommandé si vous rencontrez systématiquement des erreurs de limite de taux (rate limit) ou si votre instance Misskey est extrêmement stricte sur le nombre de requêtes autorisées.</p>
                                 </div>
                                 
                                 <div class="mb-4">

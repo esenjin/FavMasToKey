@@ -69,9 +69,14 @@ try {
     $currentIndex = isset($input['currentIndex']) ? (int)$input['currentIndex'] : 0;
     $totalItems = isset($input['totalItems']) ? (int)$input['totalItems'] : count($batch);
     $slowMode = isset($input['slowMode']) ? (bool)$input['slowMode'] : false;
+    $delaySeconds = isset($input['delaySeconds']) ? (int)$input['delaySeconds'] : 30;
 
-    // Ajuster le délai entre les requêtes selon le mode
-    $delayMs = $slowMode ? $config['slow_mode_delay'] : $config['delay_between_requests'];
+    // Ajuster le délai entre les requêtes selon le mode et la valeur personnalisée
+    if ($slowMode) {
+        $delayMs = $delaySeconds * 1000; // Convertir en millisecondes
+    } else {
+        $delayMs = $config['delay_between_requests'];
+    }
 
     // Résultats du traitement
     $results = [];
@@ -141,7 +146,7 @@ try {
                     } else if ($errorType === 'rate_limit') {
                         $results[] = [
                             'status' => 'warning',
-                            'message' => "Limite d'API atteinte, veuillez activer le mode lent: $url",
+                            'message' => "Limite d'API atteinte pour: $url. " . ($slowMode ? "Essayez d'augmenter le délai." : "Activez le mode ultra-lent."),
                             'error_type' => $errorType,
                             'details' => $errorMessage
                         ];
@@ -179,7 +184,9 @@ try {
                 (isset($searchResult['data']['error']) && 
                  (isset($searchResult['data']['error']['code']) && $searchResult['data']['error']['code'] == 'RATE_LIMIT_EXCEEDED'))) {
                 $errorType = 'rate_limit';
-                $errorMessage = "Limite d'API atteinte. Essayez d'activer le mode lent ou d'attendre quelques minutes.";
+                $errorMessage = $slowMode 
+                    ? "Limite d'API atteinte malgré le mode ultra-lent. Essayez d'augmenter le délai ou attendez quelques minutes." 
+                    : "Limite d'API atteinte. Activez le mode ultra-lent ou attendez quelques minutes.";
             } elseif ($httpCode >= 500) {
                 $errorType = 'server_error';
                 $errorMessage = "L'instance Misskey rencontre des problèmes. Statut HTTP: $httpCode";
@@ -227,7 +234,12 @@ try {
             'percentage' => round((($currentIndex + count($batch)) / $totalItems) * 100, 2)
         ],
         'suggestions' => [
-            'use_slow_mode' => $hasRateLimitErrors && !$slowMode
+            'use_slow_mode' => $hasRateLimitErrors && !$slowMode,
+            'increase_delay' => $hasRateLimitErrors && $slowMode && $delaySeconds < 60
+        ],
+        'config' => [
+            'slow_mode' => $slowMode,
+            'delay_seconds' => $delaySeconds
         ]
     ]);
 

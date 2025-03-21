@@ -20,6 +20,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const operationLog = document.getElementById('operation-log');
     const slowModeCheckbox = document.getElementById('slow-mode');
     const slowModeWarning = document.getElementById('slow-mode-warning');
+    const slowModeOptions = document.getElementById('slow-mode-options');
+    const slowModeDelay = document.getElementById('slow-mode-delay');
+    const delayValue = document.getElementById('delay-value');
     
     // Variables globales
     let favoritesList = [];
@@ -31,6 +34,8 @@ document.addEventListener('DOMContentLoaded', function() {
     let errorCount = 0;
     let skippedCount = 0;
     let warningCount = 0;
+    let consecutiveRateLimitErrors = 0;
+    let adaptiveDelayIncreases = 0;
     let migration = {
         status: 'not_started', // not_started, in_progress, paused, completed, error
         startTime: null,
@@ -47,7 +52,8 @@ document.addEventListener('DOMContentLoaded', function() {
             warning: 0
         },
         options: {
-            slowMode: false
+            slowMode: false,
+            delaySeconds: 30
         }
     };
     
@@ -57,8 +63,14 @@ document.addEventListener('DOMContentLoaded', function() {
             if (slowModeWarning) {
                 if (this.checked) {
                     slowModeWarning.classList.remove('d-none');
+                    if (slowModeOptions) {
+                        slowModeOptions.classList.remove('d-none');
+                    }
                 } else {
                     slowModeWarning.classList.add('d-none');
+                    if (slowModeOptions) {
+                        slowModeOptions.classList.add('d-none');
+                    }
                 }
             }
             
@@ -68,8 +80,30 @@ document.addEventListener('DOMContentLoaded', function() {
             // Sauvegarder dans localStorage
             if (localStorage.getItem('favmastokey_migration')) {
                 const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
-                savedMigration.options = { slowMode: this.checked };
+                savedMigration.options = { 
+                    slowMode: this.checked,
+                    delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30
+                };
                 localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+            }
+        });
+    }
+    
+    // Gérer le curseur de délai
+    if (slowModeDelay && delayValue) {
+        slowModeDelay.addEventListener('input', function() {
+            delayValue.textContent = this.value;
+            
+            // Mettre à jour les options de migration
+            migration.options.delaySeconds = parseInt(this.value);
+            
+            // Sauvegarder dans localStorage
+            if (localStorage.getItem('favmastokey_migration')) {
+                const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
+                if (savedMigration.options) {
+                    savedMigration.options.delaySeconds = parseInt(this.value);
+                    localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+                }
             }
         });
     }
@@ -135,7 +169,8 @@ document.addEventListener('DOMContentLoaded', function() {
                             warning: 0
                         },
                         options: {
-                            slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false
+                            slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false,
+                            delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30
                         }
                     };
                     
@@ -182,16 +217,31 @@ document.addEventListener('DOMContentLoaded', function() {
                 updateProgress(migration.progress.percentage);
                 
                 // Restaurer l'état du mode lent si disponible
-                if (migration.options && migration.options.slowMode !== undefined && slowModeCheckbox) {
-                    slowModeCheckbox.checked = migration.options.slowMode;
-                    
-                    // Mettre à jour l'affichage de l'avertissement
-                    if (slowModeWarning) {
-                        if (migration.options.slowMode) {
-                            slowModeWarning.classList.remove('d-none');
-                        } else {
-                            slowModeWarning.classList.add('d-none');
+                if (migration.options) {
+                    // Restaurer l'état du mode lent
+                    if (migration.options.slowMode !== undefined && slowModeCheckbox) {
+                        slowModeCheckbox.checked = migration.options.slowMode;
+                        
+                        // Mettre à jour l'affichage de l'avertissement
+                        if (slowModeWarning) {
+                            if (migration.options.slowMode) {
+                                slowModeWarning.classList.remove('d-none');
+                                if (slowModeOptions) {
+                                    slowModeOptions.classList.remove('d-none');
+                                }
+                            } else {
+                                slowModeWarning.classList.add('d-none');
+                                if (slowModeOptions) {
+                                    slowModeOptions.classList.add('d-none');
+                                }
+                            }
                         }
+                    }
+                    
+                    // Restaurer la valeur du délai
+                    if (migration.options.delaySeconds && slowModeDelay && delayValue) {
+                        slowModeDelay.value = migration.options.delaySeconds;
+                        delayValue.textContent = migration.options.delaySeconds;
                     }
                 }
             }
@@ -223,7 +273,8 @@ document.addEventListener('DOMContentLoaded', function() {
         };
         
         migration.options = {
-            slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false
+            slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false,
+            delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30
         };
         
         // Sauvegarder dans localStorage
@@ -239,6 +290,8 @@ document.addEventListener('DOMContentLoaded', function() {
         errorCount = 0;
         skippedCount = 0;
         warningCount = 0;
+        consecutiveRateLimitErrors = 0;
+        adaptiveDelayIncreases = 0;
         
         migration = {
             status: 'not_started',
@@ -256,12 +309,42 @@ document.addEventListener('DOMContentLoaded', function() {
                 warning: 0
             },
             options: {
-                slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false
+                slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false,
+                delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30
             }
         };
         
         localStorage.setItem('favmastokey_migration', JSON.stringify(migration));
         updateProgress(0);
+    }
+    
+    /**
+     * Augmente le délai en cas de détection de rate limit
+     */
+    function increaseAdaptiveDelay() {
+        if (adaptiveDelayIncreases < 3 && slowModeDelay && delayValue) {
+            const currentDelay = parseInt(slowModeDelay.value);
+            const newDelay = Math.min(60, currentDelay + 5); // Augmenter de 5 secondes jusqu'à 60 max
+            
+            slowModeDelay.value = newDelay;
+            delayValue.textContent = newDelay;
+            
+            // Mettre à jour les options de migration
+            migration.options.delaySeconds = newDelay;
+            
+            // Sauvegarder dans localStorage
+            if (localStorage.getItem('favmastokey_migration')) {
+                const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
+                savedMigration.options.delaySeconds = newDelay;
+                localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+            }
+            
+            adaptiveDelayIncreases++;
+            
+            addLogEntry(`Délai automatiquement augmenté à ${newDelay} secondes pour éviter les limitations d'API.`, 'warning');
+            return true;
+        }
+        return false;
     }
     
     // Gérer le processus de migration
@@ -297,17 +380,32 @@ document.addEventListener('DOMContentLoaded', function() {
                         skippedCount = migration.stats.skipped || 0;
                         warningCount = migration.stats.warning || 0;
                         
-                        // Restaurer l'état du mode lent si disponible
-                        if (migration.options && migration.options.slowMode !== undefined && slowModeCheckbox) {
-                            slowModeCheckbox.checked = migration.options.slowMode;
-                            
-                            // Mettre à jour l'affichage de l'avertissement
-                            if (slowModeWarning) {
-                                if (migration.options.slowMode) {
-                                    slowModeWarning.classList.remove('d-none');
-                                } else {
-                                    slowModeWarning.classList.add('d-none');
+                        // Restaurer les options
+                        if (migration.options) {
+                            // Restaurer l'état du mode lent
+                            if (migration.options.slowMode !== undefined && slowModeCheckbox) {
+                                slowModeCheckbox.checked = migration.options.slowMode;
+                                
+                                // Mettre à jour l'affichage de l'avertissement
+                                if (slowModeWarning) {
+                                    if (migration.options.slowMode) {
+                                        slowModeWarning.classList.remove('d-none');
+                                        if (slowModeOptions) {
+                                            slowModeOptions.classList.remove('d-none');
+                                        }
+                                    } else {
+                                        slowModeWarning.classList.add('d-none');
+                                        if (slowModeOptions) {
+                                            slowModeOptions.classList.add('d-none');
+                                        }
+                                    }
                                 }
+                            }
+                            
+                            // Restaurer la valeur du délai
+                            if (migration.options.delaySeconds && slowModeDelay && delayValue) {
+                                slowModeDelay.value = migration.options.delaySeconds;
+                                delayValue.textContent = migration.options.delaySeconds;
                             }
                         }
                         
@@ -346,7 +444,9 @@ document.addEventListener('DOMContentLoaded', function() {
             updateMigrationData('in_progress');
             
             // Ajouter une entrée pour le mode utilisé
-            const modeName = slowModeCheckbox && slowModeCheckbox.checked ? 'Mode lent activé' : 'Mode normal';
+            const isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
+            const delaySeconds = slowModeDelay ? parseInt(slowModeDelay.value) : 30;
+            const modeName = isSlowMode ? `Mode ultra-lent activé (${delaySeconds}s de délai)` : 'Mode normal';
             addLogEntry(`Démarrage de la migration... (${modeName})`, 'info');
             
             // Lancer le processus de migration
@@ -440,9 +540,9 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         
-        // Nombre d'éléments à traiter dans ce lot (réduit en mode lent)
+        // Nombre d'éléments à traiter dans ce lot (toujours 1 en mode ultra-lent)
         const isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
-        const batchSize = isSlowMode ? 1 : 2; // Un seul élément à la fois en mode lent
+        const batchSize = isSlowMode ? 1 : 2; // Toujours un seul élément à la fois en mode ultra-lent
         const endIndex = Math.min(currentIndex + batchSize, totalItems);
         
         // Préparer les éléments du lot
@@ -461,6 +561,8 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // Fonction pour envoyer la requête avec retry automatique
         function sendRequest() {
+            const delaySeconds = migration.options.delaySeconds || 30;
+            
             fetch('process.php', {
                 method: 'POST',
                 headers: {
@@ -470,7 +572,8 @@ document.addEventListener('DOMContentLoaded', function() {
                     batch: batch,
                     currentIndex: currentIndex,
                     totalItems: totalItems,
-                    slowMode: isSlowMode
+                    slowMode: isSlowMode,
+                    delaySeconds: delaySeconds
                 }),
                 // Augmenter le timeout pour éviter les erreurs de limite de temps
                 timeout: 60000
@@ -489,6 +592,8 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(data => {
                 if (data.success) {
                     // Traiter les résultats
+                    let hasRateLimitError = false;
+                    
                     if (data.results && data.results.length) {
                         data.results.forEach(result => {
                             // Construction du message avec détails si disponibles
@@ -502,25 +607,20 @@ document.addEventListener('DOMContentLoaded', function() {
                             // Mettre à jour les compteurs
                             if (result.status === 'success') {
                                 successCount++;
+                                consecutiveRateLimitErrors = 0; // Réinitialiser le compteur en cas de succès
                             } else if (result.status === 'error') {
                                 errorCount++;
                             } else if (result.status === 'info') {
                                 skippedCount++;
                             } else if (result.status === 'warning') {
                                 warningCount++;
-                            }
-                            
-                            // Afficher une suggestion pour activer le mode lent si nécessaire
-                            if (result.error_type === 'rate_limit' && !isSlowMode) {
-                                addLogEntry("Astuce : Activez le 'Mode lent' pour éviter les limitations de l'API.", 'info');
+                                
+                                // Détecter les erreurs de rate limit
+                                if (result.error_type === 'rate_limit') {
+                                    hasRateLimitError = true;
+                                }
                             }
                         });
-                    }
-                    
-                    // Si le serveur suggère d'utiliser le mode lent
-                    if (data.suggestions && data.suggestions.use_slow_mode && !isSlowMode && slowModeCheckbox) {
-                        addLogEntry("L'API semble limiter les requêtes. Il est recommandé d'activer le 'Mode lent'.", 'warning');
-                        // On pourrait aussi cocher automatiquement la case, mais c'est mieux de laisser l'utilisateur décider
                     }
                     
                     // Mettre à jour l'index
@@ -532,8 +632,54 @@ document.addEventListener('DOMContentLoaded', function() {
                     // Mettre à jour les données de migration
                     updateMigrationData('in_progress', data.progress);
                     
+                    // Si nous avons détecté une erreur de rate limit
+                    if (hasRateLimitError) {
+                        consecutiveRateLimitErrors++;
+                        
+                        if (consecutiveRateLimitErrors >= 2) {
+                            // Si 2 erreurs consécutives, augmenter le délai automatiquement
+                            if (!isSlowMode && slowModeCheckbox) {
+                                addLogEntry("Activation automatique du mode ultra-lent suite à des limitations d'API répétées", "warning");
+                                slowModeCheckbox.checked = true;
+                                
+                                // Mettre à jour l'affichage
+                                if (slowModeWarning) {
+                                    slowModeWarning.classList.remove('d-none');
+                                }
+                                if (slowModeOptions) {
+                                    slowModeOptions.classList.remove('d-none');
+                                }
+                                
+                                // Mettre à jour les options de migration
+                                migration.options.slowMode = true;
+                                
+                                // Sauvegarder dans localStorage
+                                updateMigrationData('in_progress', data.progress);
+                            } else if (isSlowMode) {
+                                // Augmenter le délai si possible
+                                increaseAdaptiveDelay();
+                            }
+                            
+                            // Attendre plus longtemps avant la prochaine requête
+                            const extraDelayInSec = 10;
+                            addLogEntry(`Ajout d'un délai supplémentaire de ${extraDelayInSec} secondes pour éviter les limitations d'API`, 'info');
+                            
+                            // Traiter le lot suivant après un délai plus long
+                            setTimeout(processBatch, extraDelayInSec * 1000);
+                            return;
+                        }
+                    } else {
+                        // Réduire le compteur de rate limit si la requête s'est bien passée
+                        consecutiveRateLimitErrors = Math.max(0, consecutiveRateLimitErrors - 1);
+                    }
+                    
+                    // Si le serveur suggère d'utiliser le mode lent
+                    if (data.suggestions && data.suggestions.use_slow_mode && !isSlowMode && slowModeCheckbox) {
+                        addLogEntry("L'API semble limiter les requêtes. Il est recommandé d'activer le 'Mode ultra-lent'.", 'warning');
+                    }
+                    
                     // Traiter le lot suivant après un délai adapté au mode
-                    const nextBatchDelay = isSlowMode ? 3000 : 1000; // Attendre plus longtemps en mode lent
+                    const nextBatchDelay = isSlowMode ? (delaySeconds * 1000) : 3000; // Utiliser le délai personnalisé en mode lent
                     setTimeout(processBatch, nextBatchDelay);
                 } else {
                     // Gérer l'erreur

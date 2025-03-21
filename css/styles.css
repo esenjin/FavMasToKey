@@ -102,6 +102,27 @@ p {
     background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23fff'/%3e%3c/svg%3e");
 }
 
+/* Range slider pour le délai */
+.form-range {
+    background-color: transparent;
+}
+
+.form-range::-webkit-slider-thumb {
+    background: var(--primary-color);
+}
+
+.form-range::-moz-range-thumb {
+    background: var(--primary-color);
+}
+
+.form-range::-webkit-slider-runnable-track {
+    background-color: var(--border-color);
+}
+
+.form-range::-moz-range-track {
+    background-color: var(--border-color);
+}
+
 /* Buttons */
 .btn-primary {
     background-color: var(--primary-color);
