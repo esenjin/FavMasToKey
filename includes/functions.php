@@ -142,12 +142,24 @@ function misskey_api_request($instance, $endpoint, $data, $token) {
         return [
             'success' => false,
             'message' => 'Erreur cURL: ' . $error,
-            'http_code' => $http_code
+            'http_code' => $http_code,
+            'error_code' => 'NETWORK_ERROR'
         ];
     }
     
     // Décoder la réponse
     $response_data = json_decode($response, true);
+    
+    // Analyse spécifique des erreurs
+    if ($http_code == 429) {
+        return [
+            'success' => false,
+            'message' => 'Limite de taux (rate limit) dépassée. Réduisez la fréquence des requêtes ou activez le mode lent.',
+            'http_code' => $http_code,
+            'error_code' => 'RATE_LIMIT_EXCEEDED',
+            'data' => $response_data
+        ];
+    }
     
     // Vérifier si la requête a réussi
     if ($http_code >= 200 && $http_code < 300) {
@@ -157,10 +169,24 @@ function misskey_api_request($instance, $endpoint, $data, $token) {
             'http_code' => $http_code
         ];
     } else {
+        // Déterminer le type d'erreur
+        $error_code = 'API_ERROR';
+        $error_message = 'Erreur API Misskey';
+        
+        if (isset($response_data['error'])) {
+            if (isset($response_data['error']['code'])) {
+                $error_code = $response_data['error']['code'];
+            }
+            if (isset($response_data['error']['message'])) {
+                $error_message = $response_data['error']['message'];
+            }
+        }
+        
         return [
             'success' => false,
-            'message' => isset($response_data['error']) ? $response_data['error'] : 'Erreur API Misskey',
+            'message' => $error_message,
             'http_code' => $http_code,
+            'error_code' => $error_code,
             'data' => $response_data
         ];
     }
@@ -188,7 +214,8 @@ function validate_misskey_token($instance, $token) {
         return [
             'success' => false,
             'message' => 'Le jeton est valide mais n\'a pas accès aux informations du compte. Assurez-vous d\'avoir accordé la permission "Afficher les informations du compte".',
-            'data' => $account_test['data']
+            'data' => $account_test['data'],
+            'error_code' => 'INSUFFICIENT_PERMISSIONS'
         ];
     }
     
@@ -200,7 +227,8 @@ function validate_misskey_token($instance, $token) {
         return [
             'success' => false,
             'message' => 'Le jeton est valide mais n\'a pas accès aux favoris. Assurez-vous d\'avoir accordé les permissions "Afficher les favoris" et "Gérer les favoris".',
-            'data' => $favorites_test['data']
+            'data' => $favorites_test['data'],
+            'error_code' => 'INSUFFICIENT_PERMISSIONS'
         ];
     }
     
@@ -279,6 +307,11 @@ function search_federated_note($instance, $url, $token) {
         }
     }
     
+    // Vérifier si c'est une erreur de rate limiting
+    if (!$result['success'] && isset($result['error_code']) && $result['error_code'] === 'RATE_LIMIT_EXCEEDED') {
+        return $result;
+    }
+    
     // Méthode de secours 1: Essayer notes/search-by-url (parfois utilisé dans les anciennes versions)
     $fallback_result = misskey_api_request($instance, '/api/notes/search-by-url', ['url' => $cleanUrl], $token);
     
@@ -302,6 +335,11 @@ function search_federated_note($instance, $url, $token) {
         }
     }
     
+    // Vérifier à nouveau si c'est une erreur de rate limiting
+    if (!$fallback_result['success'] && isset($fallback_result['error_code']) && $fallback_result['error_code'] === 'RATE_LIMIT_EXCEEDED') {
+        return $fallback_result;
+    }
+    
     // Méthode de secours 2: Extraction et recherche par ID distant
     $urlParts = parse_url($cleanUrl);
     if (isset($urlParts['path'])) {
@@ -322,6 +360,11 @@ function search_federated_note($instance, $url, $token) {
                     return $remote_result;
                 }
                 
+                // Vérifier si c'est une erreur de rate limiting
+                if (!$remote_result['success'] && isset($remote_result['error_code']) && $remote_result['error_code'] === 'RATE_LIMIT_EXCEEDED') {
+                    return $remote_result;
+                }
+                
                 // Dernier recours: essayer renotes/search
                 $renote_result = misskey_api_request($instance, '/api/notes/search', [
                     'query' => "@{$username}@{$acctDomain} {$statusId}",
@@ -337,6 +380,11 @@ function search_federated_note($instance, $url, $token) {
                         }
                     }
                 }
+                
+                // Vérifier si c'est une erreur de rate limiting
+                if (!$renote_result['success'] && isset($renote_result['error_code']) && $renote_result['error_code'] === 'RATE_LIMIT_EXCEEDED') {
+                    return $renote_result;
+                }
             }
         }
     }
@@ -344,7 +392,9 @@ function search_federated_note($instance, $url, $token) {
     // Si aucune méthode n'a fonctionné, retourner une erreur
     return [
         'success' => false,
-        'message' => "Impossible de trouver la publication sur le réseau fédéré après plusieurs tentatives"
+        'message' => "Impossible de trouver la publication sur le réseau fédéré après plusieurs tentatives",
+        'error_code' => 'NOT_FOUND',
+        'http_code' => isset($result['http_code']) ? $result['http_code'] : 404
     ];
 }
 

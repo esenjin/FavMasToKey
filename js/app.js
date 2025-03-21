@@ -18,6 +18,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const globalProgress = document.getElementById('global-progress');
     const currentProgress = document.getElementById('current-progress');
     const operationLog = document.getElementById('operation-log');
+    const slowModeCheckbox = document.getElementById('slow-mode');
+    const slowModeWarning = document.getElementById('slow-mode-warning');
     
     // Variables globales
     let favoritesList = [];
@@ -28,6 +30,7 @@ document.addEventListener('DOMContentLoaded', function() {
     let successCount = 0;
     let errorCount = 0;
     let skippedCount = 0;
+    let warningCount = 0;
     let migration = {
         status: 'not_started', // not_started, in_progress, paused, completed, error
         startTime: null,
@@ -40,9 +43,36 @@ document.addEventListener('DOMContentLoaded', function() {
         stats: {
             success: 0,
             error: 0,
-            skipped: 0
+            skipped: 0,
+            warning: 0
+        },
+        options: {
+            slowMode: false
         }
     };
+    
+    // Gérer l'affichage du message d'avertissement pour le mode lent
+    if (slowModeCheckbox) {
+        slowModeCheckbox.addEventListener('change', function() {
+            if (slowModeWarning) {
+                if (this.checked) {
+                    slowModeWarning.classList.remove('d-none');
+                } else {
+                    slowModeWarning.classList.add('d-none');
+                }
+            }
+            
+            // Mettre à jour les options de migration
+            migration.options.slowMode = this.checked;
+            
+            // Sauvegarder dans localStorage
+            if (localStorage.getItem('favmastokey_migration')) {
+                const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
+                savedMigration.options = { slowMode: this.checked };
+                localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+            }
+        });
+    }
     
     // Gérer le téléchargement et l'analyse du fichier JSON
     if (uploadForm) {
@@ -101,7 +131,11 @@ document.addEventListener('DOMContentLoaded', function() {
                         stats: {
                             success: 0,
                             error: 0,
-                            skipped: 0
+                            skipped: 0,
+                            warning: 0
+                        },
+                        options: {
+                            slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false
                         }
                     };
                     
@@ -146,6 +180,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 migration = JSON.parse(localStorage.getItem('favmastokey_migration'));
                 currentIndex = migration.progress.current;
                 updateProgress(migration.progress.percentage);
+                
+                // Restaurer l'état du mode lent si disponible
+                if (migration.options && migration.options.slowMode !== undefined && slowModeCheckbox) {
+                    slowModeCheckbox.checked = migration.options.slowMode;
+                    
+                    // Mettre à jour l'affichage de l'avertissement
+                    if (slowModeWarning) {
+                        if (migration.options.slowMode) {
+                            slowModeWarning.classList.remove('d-none');
+                        } else {
+                            slowModeWarning.classList.add('d-none');
+                        }
+                    }
+                }
             }
         }
     }
@@ -170,7 +218,12 @@ document.addEventListener('DOMContentLoaded', function() {
         migration.stats = {
             success: successCount,
             error: errorCount,
-            skipped: skippedCount
+            skipped: skippedCount,
+            warning: warningCount
+        };
+        
+        migration.options = {
+            slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false
         };
         
         // Sauvegarder dans localStorage
@@ -185,6 +238,7 @@ document.addEventListener('DOMContentLoaded', function() {
         successCount = 0;
         errorCount = 0;
         skippedCount = 0;
+        warningCount = 0;
         
         migration = {
             status: 'not_started',
@@ -198,7 +252,11 @@ document.addEventListener('DOMContentLoaded', function() {
             stats: {
                 success: 0,
                 error: 0,
-                skipped: 0
+                skipped: 0,
+                warning: 0
+            },
+            options: {
+                slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false
             }
         };
         
@@ -234,12 +292,27 @@ document.addEventListener('DOMContentLoaded', function() {
                         updateProgress(migration.progress.percentage);
                         
                         // Restaurer les statistiques
-                        successCount = migration.stats.success;
-                        errorCount = migration.stats.error;
-                        skippedCount = migration.stats.skipped;
+                        successCount = migration.stats.success || 0;
+                        errorCount = migration.stats.error || 0;
+                        skippedCount = migration.stats.skipped || 0;
+                        warningCount = migration.stats.warning || 0;
+                        
+                        // Restaurer l'état du mode lent si disponible
+                        if (migration.options && migration.options.slowMode !== undefined && slowModeCheckbox) {
+                            slowModeCheckbox.checked = migration.options.slowMode;
+                            
+                            // Mettre à jour l'affichage de l'avertissement
+                            if (slowModeWarning) {
+                                if (migration.options.slowMode) {
+                                    slowModeWarning.classList.remove('d-none');
+                                } else {
+                                    slowModeWarning.classList.add('d-none');
+                                }
+                            }
+                        }
                         
                         // Afficher un résumé
-                        addLogEntry(`Reprise de la migration: ${successCount} réussis, ${errorCount} échecs, ${skippedCount} ignorés.`, 'info');
+                        addLogEntry(`Reprise de la migration: ${successCount} réussis, ${errorCount} échecs, ${skippedCount} ignorés, ${warningCount} avertissements.`, 'info');
                     } else {
                         // Réinitialiser la migration
                         resetMigration();
@@ -272,7 +345,9 @@ document.addEventListener('DOMContentLoaded', function() {
             // Mettre à jour le statut de la migration
             updateMigrationData('in_progress');
             
-            addLogEntry('Démarrage de la migration...', 'info');
+            // Ajouter une entrée pour le mode utilisé
+            const modeName = slowModeCheckbox && slowModeCheckbox.checked ? 'Mode lent activé' : 'Mode normal';
+            addLogEntry(`Démarrage de la migration... (${modeName})`, 'info');
             
             // Lancer le processus de migration
             processBatch();
@@ -342,7 +417,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (currentIndex >= totalItems) {
                 // Migration terminée
                 isProcessing = false;
-                const summary = `Migration terminée avec succès ! ${successCount} publications ajoutées aux favoris, ${errorCount} erreurs, ${skippedCount} déjà présentes.`;
+                const summary = `Migration terminée ! ${successCount} publications ajoutées aux favoris, ${errorCount} erreurs, ${skippedCount} déjà présentes, ${warningCount} avertissements.`;
                 addLogEntry(summary, 'success');
                 
                 startMigration.classList.remove('d-none');
@@ -365,8 +440,9 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         
-        // Nombre d'éléments à traiter dans ce lot
-        const batchSize = 2; // Réduit de 5 à 2 pour limiter les risques de timeout
+        // Nombre d'éléments à traiter dans ce lot (réduit en mode lent)
+        const isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
+        const batchSize = isSlowMode ? 1 : 2; // Un seul élément à la fois en mode lent
         const endIndex = Math.min(currentIndex + batchSize, totalItems);
         
         // Préparer les éléments du lot
@@ -393,7 +469,8 @@ document.addEventListener('DOMContentLoaded', function() {
                 body: JSON.stringify({
                     batch: batch,
                     currentIndex: currentIndex,
-                    totalItems: totalItems
+                    totalItems: totalItems,
+                    slowMode: isSlowMode
                 }),
                 // Augmenter le timeout pour éviter les erreurs de limite de temps
                 timeout: 60000
@@ -414,7 +491,13 @@ document.addEventListener('DOMContentLoaded', function() {
                     // Traiter les résultats
                     if (data.results && data.results.length) {
                         data.results.forEach(result => {
-                            addLogEntry(result.message, result.status);
+                            // Construction du message avec détails si disponibles
+                            let message = result.message;
+                            if (result.details) {
+                                message += ` (${result.details})`;
+                            }
+                            
+                            addLogEntry(message, result.status);
                             
                             // Mettre à jour les compteurs
                             if (result.status === 'success') {
@@ -423,8 +506,21 @@ document.addEventListener('DOMContentLoaded', function() {
                                 errorCount++;
                             } else if (result.status === 'info') {
                                 skippedCount++;
+                            } else if (result.status === 'warning') {
+                                warningCount++;
+                            }
+                            
+                            // Afficher une suggestion pour activer le mode lent si nécessaire
+                            if (result.error_type === 'rate_limit' && !isSlowMode) {
+                                addLogEntry("Astuce : Activez le 'Mode lent' pour éviter les limitations de l'API.", 'info');
                             }
                         });
+                    }
+                    
+                    // Si le serveur suggère d'utiliser le mode lent
+                    if (data.suggestions && data.suggestions.use_slow_mode && !isSlowMode && slowModeCheckbox) {
+                        addLogEntry("L'API semble limiter les requêtes. Il est recommandé d'activer le 'Mode lent'.", 'warning');
+                        // On pourrait aussi cocher automatiquement la case, mais c'est mieux de laisser l'utilisateur décider
                     }
                     
                     // Mettre à jour l'index
@@ -436,8 +532,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     // Mettre à jour les données de migration
                     updateMigrationData('in_progress', data.progress);
                     
-                    // Traiter le lot suivant après un court délai
-                    setTimeout(processBatch, 1000);
+                    // Traiter le lot suivant après un délai adapté au mode
+                    const nextBatchDelay = isSlowMode ? 3000 : 1000; // Attendre plus longtemps en mode lent
+                    setTimeout(processBatch, nextBatchDelay);
                 } else {
                     // Gérer l'erreur
                     addLogEntry('Erreur: ' + data.message, 'error');

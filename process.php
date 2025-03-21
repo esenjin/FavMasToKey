@@ -68,6 +68,10 @@ try {
     $batch = $input['batch'];
     $currentIndex = isset($input['currentIndex']) ? (int)$input['currentIndex'] : 0;
     $totalItems = isset($input['totalItems']) ? (int)$input['totalItems'] : count($batch);
+    $slowMode = isset($input['slowMode']) ? (bool)$input['slowMode'] : false;
+
+    // Ajuster le délai entre les requêtes selon le mode
+    $delayMs = $slowMode ? $config['slow_mode_delay'] : $config['delay_between_requests'];
 
     // Résultats du traitement
     $results = [];
@@ -81,7 +85,8 @@ try {
         if (!$urlParts || !isset($urlParts['host']) || !isset($urlParts['path'])) {
             $results[] = [
                 'status' => 'error',
-                'message' => "URL invalide: $url"
+                'message' => "URL invalide: $url",
+                'error_type' => 'invalid_url'
             ];
             continue;
         }
@@ -112,15 +117,40 @@ try {
                         ? $favoriteResult['data']['error']['message'] 
                         : (isset($favoriteResult['message']) ? $favoriteResult['message'] : 'Erreur inconnue');
                     
+                    // Extraire le code d'erreur si disponible
+                    $errorCode = isset($favoriteResult['data']['error']['code']) 
+                        ? $favoriteResult['data']['error']['code'] 
+                        : '';
+                    
+                    // Déterminer le type d'erreur
+                    $errorType = 'api_error';
                     if (strpos($errorMessage, 'already') !== false) {
+                        $errorType = 'already_favorited';
+                    } elseif (strpos($errorMessage, 'rate limit') !== false || strpos($errorMessage, 'limit exceeded') !== false || $errorCode == 'RATE_LIMIT_EXCEEDED') {
+                        $errorType = 'rate_limit';
+                    } elseif (strpos($errorMessage, 'permission') !== false || $errorCode == 'NO_PERMISSION') {
+                        $errorType = 'permission_denied';
+                    }
+                    
+                    if ($errorType === 'already_favorited') {
                         $results[] = [
                             'status' => 'info',
-                            'message' => "Déjà dans vos favoris: $url"
+                            'message' => "Déjà dans vos favoris: $url",
+                            'error_type' => $errorType
+                        ];
+                    } else if ($errorType === 'rate_limit') {
+                        $results[] = [
+                            'status' => 'warning',
+                            'message' => "Limite d'API atteinte, veuillez activer le mode lent: $url",
+                            'error_type' => $errorType,
+                            'details' => $errorMessage
                         ];
                     } else {
                         $results[] = [
                             'status' => 'error',
-                            'message' => "Erreur lors de l'ajout aux favoris: $errorMessage"
+                            'message' => "Erreur lors de l'ajout aux favoris: $errorMessage",
+                            'error_type' => $errorType,
+                            'details' => $errorCode ? "Code: $errorCode" : ""
                         ];
                     }
                 }
@@ -129,7 +159,9 @@ try {
                 $dataKeys = is_array($searchResult['data']) ? array_keys($searchResult['data']) : ['non_array'];
                 $results[] = [
                     'status' => 'error',
-                    'message' => "Note trouvée mais sans ID valide: $url. Clés disponibles: " . implode(', ', $dataKeys)
+                    'message' => "Note trouvée mais sans ID valide: $url",
+                    'error_type' => 'invalid_response',
+                    'details' => "Clés disponibles: " . implode(', ', $dataKeys)
                 ];
                 
                 // Log pour déboguer
@@ -138,10 +170,32 @@ try {
         } else {
             // Note non trouvée ou erreur de recherche
             $errorMessage = isset($searchResult['message']) ? $searchResult['message'] : "Publication introuvable";
+            $errorCode = isset($searchResult['error_code']) ? $searchResult['error_code'] : '';
+            $httpCode = isset($searchResult['http_code']) ? $searchResult['http_code'] : '';
+            
+            // Déterminer le type d'erreur
+            $errorType = 'not_found';
+            if (strpos($errorMessage, 'rate limit') !== false || $httpCode == 429 || 
+                (isset($searchResult['data']['error']) && 
+                 (isset($searchResult['data']['error']['code']) && $searchResult['data']['error']['code'] == 'RATE_LIMIT_EXCEEDED'))) {
+                $errorType = 'rate_limit';
+                $errorMessage = "Limite d'API atteinte. Essayez d'activer le mode lent ou d'attendre quelques minutes.";
+            } elseif ($httpCode >= 500) {
+                $errorType = 'server_error';
+                $errorMessage = "L'instance Misskey rencontre des problèmes. Statut HTTP: $httpCode";
+            } elseif ($httpCode == 401 || $httpCode == 403) {
+                $errorType = 'auth_error';
+                $errorMessage = "Problème d'authentification ou de permission. Vérifiez votre token.";
+            } elseif ($httpCode == 0) {
+                $errorType = 'network_error';
+                $errorMessage = "Problème de connexion réseau. Vérifiez votre connectivité.";
+            }
             
             $results[] = [
-                'status' => 'error',
-                'message' => "Publication non trouvée sur le réseau fédéré: $url ($errorMessage)"
+                'status' => $errorType == 'rate_limit' ? 'warning' : 'error',
+                'message' => "Publication non trouvée sur le réseau fédéré: $url ($errorMessage)",
+                'error_type' => $errorType,
+                'details' => $httpCode ? "HTTP: $httpCode" : ""
             ];
             
             // Ajouter des infos de debug
@@ -150,8 +204,17 @@ try {
             }
         }
         
-        // Pause pour éviter le rate limiting
-        usleep($config['delay_between_requests'] * 1000);
+        // Pause pour éviter le rate limiting - utilise le délai approprié selon le mode
+        usleep($delayMs * 1000);
+    }
+
+    // Si au moins une erreur de rate limit a été détectée, suggérer le mode lent
+    $hasRateLimitErrors = false;
+    foreach ($results as $result) {
+        if (isset($result['error_type']) && $result['error_type'] === 'rate_limit') {
+            $hasRateLimitErrors = true;
+            break;
+        }
     }
 
     // Renvoyer les résultats
@@ -162,6 +225,9 @@ try {
             'current' => $currentIndex + count($batch),
             'total' => $totalItems,
             'percentage' => round((($currentIndex + count($batch)) / $totalItems) * 100, 2)
+        ],
+        'suggestions' => [
+            'use_slow_mode' => $hasRateLimitErrors && !$slowMode
         ]
     ]);
 

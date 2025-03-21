@@ -235,6 +235,18 @@ if (isset($_SESSION['messages'])) {
                                 </div>
                                 <?php endif; ?>
                                 
+                                <div class="form-check form-switch mb-3">
+                                    <input class="form-check-input" type="checkbox" id="slow-mode">
+                                    <label class="form-check-label" for="slow-mode">Mode lent</label>
+                                    <div class="form-text">Activez cette option pour les instances Misskey avec des limitations d'API strictes</div>
+                                </div>
+                                
+                                <div id="slow-mode-warning" class="alert alert-warning mb-4 d-none">
+                                    <strong>Mode lent activé</strong>
+                                    <p>Le mode lent ajoute des délais supplémentaires entre les requêtes et réduit le nombre de favoris traités simultanément. Cela rend l'importation beaucoup plus lente mais réduit considérablement le risque de blocage par l'API.</p>
+                                    <p class="mb-0">Recommandé si vous rencontrez des erreurs de limite de taux (rate limit) ou si votre instance Misskey est très stricte sur le nombre de requêtes autorisées.</p>
+                                </div>
+                                
                                 <div class="mb-4">
                                     <label class="form-label">Progression globale</label>
                                     <div class="progress" style="height: 20px;">
