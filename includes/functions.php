@@ -1,6 +1,6 @@
 <?php
 /**
- * FavMasToKey - Fonctions utilitaires
+ * FavMasToKey - Fonctions utilitaires (version améliorée)
  */
 
 // Empêcher l'accès direct au fichier
@@ -95,16 +95,30 @@ function extract_toot_ids($urls) {
 }
 
 /**
+ * Obtient l'URL de base d'une instance ActivityPub
+ * 
+ * @param string $url URL complète
+ * @return string Domaine de l'instance
+ */
+function get_instance_domain($url) {
+    $parsed = parse_url($url);
+    return isset($parsed['host']) ? $parsed['host'] : '';
+}
+
+/**
  * Effectue une requête cURL vers l'API Misskey
  * 
  * @param string $instance Instance Misskey (ex: misskey.io)
  * @param string $endpoint Point d'accès API (ex: /api/notes/favorites/create)
  * @param array $data Données à envoyer
  * @param string $token Token d'accès OAuth
+ * @param bool $with_timing Indique si les informations de timing doivent être retournées
  * @return array Résultat de la requête
  */
-function misskey_api_request($instance, $endpoint, $data, $token) {
+function misskey_api_request($instance, $endpoint, $data, $token, $with_timing = false) {
     global $config;
+    
+    $start_time = microtime(true);
     
     // Construire l'URL complète
     $url = "https://{$instance}{$endpoint}";
@@ -134,17 +148,30 @@ function misskey_api_request($instance, $endpoint, $data, $token) {
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $error = curl_error($ch);
     
+    // Calcul du temps de réponse
+    $end_time = microtime(true);
+    $response_time = round(($end_time - $start_time) * 1000); // en millisecondes
+    
     // Fermer la session cURL
     curl_close($ch);
     
     // Vérifier les erreurs
     if ($error) {
-        return [
+        $result = [
             'success' => false,
             'message' => 'Erreur cURL: ' . $error,
             'http_code' => $http_code,
             'error_code' => 'NETWORK_ERROR'
         ];
+        
+        if ($with_timing) {
+            $result['timing'] = [
+                'response_time_ms' => $response_time,
+                'endpoint' => $endpoint
+            ];
+        }
+        
+        return $result;
     }
     
     // Décoder la réponse
@@ -152,22 +179,40 @@ function misskey_api_request($instance, $endpoint, $data, $token) {
     
     // Analyse spécifique des erreurs
     if ($http_code == 429) {
-        return [
+        $result = [
             'success' => false,
             'message' => 'Limite de taux (rate limit) dépassée. Réduisez la fréquence des requêtes ou activez le mode lent.',
             'http_code' => $http_code,
             'error_code' => 'RATE_LIMIT_EXCEEDED',
             'data' => $response_data
         ];
+        
+        if ($with_timing) {
+            $result['timing'] = [
+                'response_time_ms' => $response_time,
+                'endpoint' => $endpoint
+            ];
+        }
+        
+        return $result;
     }
     
     // Vérifier si la requête a réussi
     if ($http_code >= 200 && $http_code < 300) {
-        return [
+        $result = [
             'success' => true,
             'data' => $response_data,
             'http_code' => $http_code
         ];
+        
+        if ($with_timing) {
+            $result['timing'] = [
+                'response_time_ms' => $response_time,
+                'endpoint' => $endpoint
+            ];
+        }
+        
+        return $result;
     } else {
         // Déterminer le type d'erreur
         $error_code = 'API_ERROR';
@@ -182,13 +227,22 @@ function misskey_api_request($instance, $endpoint, $data, $token) {
             }
         }
         
-        return [
+        $result = [
             'success' => false,
             'message' => $error_message,
             'http_code' => $http_code,
             'error_code' => $error_code,
             'data' => $response_data
         ];
+        
+        if ($with_timing) {
+            $result['timing'] = [
+                'response_time_ms' => $response_time,
+                'endpoint' => $endpoint
+            ];
+        }
+        
+        return $result;
     }
 }
 
@@ -260,8 +314,8 @@ function check_if_favorited($instance, $note_id, $token) {
         'noteId' => $note_id
     ];
     
-    // Effectuer la requête
-    $result = misskey_api_request($instance, $endpoint, $data, $token);
+    // Effectuer la requête avec timing pour les statistiques de performance
+    $result = misskey_api_request($instance, $endpoint, $data, $token, true);
     
     if ($result['success'] && isset($result['data'])) {
         // La note existe et nous avons une réponse
@@ -270,13 +324,15 @@ function check_if_favorited($instance, $note_id, $token) {
             return [
                 'success' => true,
                 'is_favorited' => true,
-                'message' => 'Cette note est déjà dans vos favoris'
+                'message' => 'Cette note est déjà dans vos favoris',
+                'timing' => isset($result['timing']) ? $result['timing'] : null
             ];
         } else {
             return [
                 'success' => true,
                 'is_favorited' => false,
-                'message' => 'Cette note n\'est pas encore dans vos favoris'
+                'message' => 'Cette note n\'est pas encore dans vos favoris',
+                'timing' => isset($result['timing']) ? $result['timing'] : null
             ];
         }
     }
@@ -286,7 +342,8 @@ function check_if_favorited($instance, $note_id, $token) {
         'success' => false,
         'is_favorited' => false,
         'message' => isset($result['message']) ? $result['message'] : 'Impossible de vérifier le statut de favori',
-        'error_code' => isset($result['error_code']) ? $result['error_code'] : 'UNKNOWN_ERROR'
+        'error_code' => isset($result['error_code']) ? $result['error_code'] : 'UNKNOWN_ERROR',
+        'timing' => isset($result['timing']) ? $result['timing'] : null
     ];
 }
 
@@ -312,8 +369,8 @@ function search_federated_note($instance, $url, $token) {
         'uri' => $cleanUrl
     ];
     
-    // Effectuer la requête
-    $result = misskey_api_request($instance, $endpoint, $data, $token);
+    // Effectuer la requête avec timing pour les statistiques de performance
+    $result = misskey_api_request($instance, $endpoint, $data, $token, true);
     
     // Journal pour le format de la réponse
     if ($result['success'] && isset($result['data'])) {
@@ -360,7 +417,7 @@ function search_federated_note($instance, $url, $token) {
     }
     
     // Méthode de secours 1: Essayer notes/search-by-url (parfois utilisé dans les anciennes versions)
-    $fallback_result = misskey_api_request($instance, '/api/notes/search-by-url', ['url' => $cleanUrl], $token);
+    $fallback_result = misskey_api_request($instance, '/api/notes/search-by-url', ['url' => $cleanUrl], $token, true);
     
     if ($fallback_result['success'] && isset($fallback_result['data'])) {
         error_log("Format de réponse search-by-url: " . json_encode(array_keys($fallback_result['data'])));
@@ -401,7 +458,7 @@ function search_federated_note($instance, $url, $token) {
                 $remoteId = "https://{$acctDomain}/users/{$username}/statuses/{$statusId}";
                 
                 // Essayer d'abord avec /api/notes/show
-                $remote_result = misskey_api_request($instance, '/api/notes/show', ['uri' => $remoteId], $token);
+                $remote_result = misskey_api_request($instance, '/api/notes/show', ['uri' => $remoteId], $token, true);
                 
                 if ($remote_result['success'] && isset($remote_result['data']['id'])) {
                     return $remote_result;
@@ -416,7 +473,7 @@ function search_federated_note($instance, $url, $token) {
                 $renote_result = misskey_api_request($instance, '/api/notes/search', [
                     'query' => "@{$username}@{$acctDomain} {$statusId}",
                     'limit' => 10
-                ], $token);
+                ], $token, true);
                 
                 if ($renote_result['success'] && !empty($renote_result['data'])) {
                     // Parcourir les résultats pour trouver une correspondance
@@ -441,7 +498,8 @@ function search_federated_note($instance, $url, $token) {
         'success' => false,
         'message' => "Impossible de trouver la publication sur le réseau fédéré après plusieurs tentatives",
         'error_code' => 'NOT_FOUND',
-        'http_code' => isset($result['http_code']) ? $result['http_code'] : 404
+        'http_code' => isset($result['http_code']) ? $result['http_code'] : 404,
+        'timing' => isset($result['timing']) ? $result['timing'] : null
     ];
 }
 
@@ -464,8 +522,93 @@ function add_to_favorites($instance, $note_id, $token) {
         'noteId' => $note_id
     ];
     
+    // Effectuer la requête avec timing pour les statistiques de performance
+    $result = misskey_api_request($instance, $endpoint, $data, $token, true);
+    
+    return $result;
+}
+
+/**
+ * Récupère les favoris existants sur Misskey (pour une vérification en masse)
+ * 
+ * @param string $instance Instance Misskey
+ * @param string $token Token d'accès
+ * @param int $limit Nombre de favoris à récupérer par page
+ * @param string $untilId ID pour la pagination
+ * @return array Liste des favoris et statut de la requête
+ */
+function get_existing_favorites($instance, $token, $limit = 100, $untilId = null) {
+    // Endpoint pour récupérer les favoris
+    $endpoint = '/api/i/favorites';
+    
+    // Données pour la requête
+    $data = [
+        'limit' => $limit
+    ];
+    
+    // Ajouter l'ID pour la pagination si fourni
+    if ($untilId) {
+        $data['untilId'] = $untilId;
+    }
+    
     // Effectuer la requête
     $result = misskey_api_request($instance, $endpoint, $data, $token);
     
-    return $result;
+    if ($result['success'] && isset($result['data']) && is_array($result['data'])) {
+        // Extraire les IDs
+        $favoriteIds = [];
+        foreach ($result['data'] as $favorite) {
+            if (isset($favorite['id'])) {
+                $favoriteIds[] = $favorite['id'];
+            }
+        }
+        
+        // Déterminer s'il y a plus de résultats (pour la pagination)
+        $hasMore = count($result['data']) >= $limit;
+        $lastId = $hasMore && !empty($result['data']) ? end($result['data'])['id'] : null;
+        
+        return [
+            'success' => true,
+            'favorites' => $favoriteIds,
+            'has_more' => $hasMore,
+            'last_id' => $lastId,
+            'count' => count($favoriteIds)
+        ];
+    }
+    
+    return [
+        'success' => false,
+        'message' => isset($result['message']) ? $result['message'] : 'Impossible de récupérer les favoris',
+        'error_code' => isset($result['error_code']) ? $result['error_code'] : 'UNKNOWN_ERROR'
+    ];
+}
+
+/**
+ * Récupère les performances de l'API pour un domaine spécifique
+ * et recommande un délai adapté
+ * 
+ * @param string $domain Domaine de l'instance
+ * @param array $stats Statistiques de performance
+ * @return int Délai recommandé en secondes
+ */
+function get_recommended_delay_for_domain($domain, $stats) {
+    // Valeurs par défaut
+    $baseDelay = 3; // secondes
+    $increment = 5; // secondes par échec de rate-limit
+    
+    if (!$stats || !isset($stats['rateLimitCount'])) {
+        return $baseDelay;
+    }
+    
+    // Calculer un délai basé sur le nombre d'erreurs de rate-limit
+    $rateLimitCount = (int)$stats['rateLimitCount'];
+    
+    if ($rateLimitCount > 0) {
+        // Formule: délai de base + (nombre d'erreurs de rate-limit * incrément)
+        // Limité à un maximum de 300 secondes (5 minutes)
+        $recommendedDelay = min(300, $baseDelay + ($rateLimitCount * $increment));
+        return $recommendedDelay;
+    }
+    
+    return $baseDelay;
 }

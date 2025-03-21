@@ -1,5 +1,5 @@
 /**
- * FavMasToKey - Script JavaScript principal
+ * FavMasToKey - Script JavaScript principal (version améliorée)
  */
 
 // Attendre que le DOM soit chargé
@@ -70,12 +70,245 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     };
     
+    // AMÉLIORATION 1: File d'attente pour les favoris en échec de rate-limit
+    let rateLimitQueue = [];
+    
+    // AMÉLIORATION 3: Cache pour les résultats de recherche fédérée
+    const federatedCache = {
+        // Structure: { "mastodon_url": { id: "misskey_id", timestamp: Date.now() } }
+        cache: {},
+        
+        // Ajouter une entrée au cache
+        add: function(mastodonUrl, misskeyId) {
+            this.cache[mastodonUrl] = {
+                id: misskeyId,
+                timestamp: Date.now()
+            };
+            this.saveToStorage();
+        },
+        
+        // Récupérer une entrée du cache
+        get: function(mastodonUrl) {
+            if (this.cache[mastodonUrl]) {
+                return this.cache[mastodonUrl].id;
+            }
+            return null;
+        },
+        
+        // Vérifier si une URL est dans le cache
+        has: function(mastodonUrl) {
+            return this.cache.hasOwnProperty(mastodonUrl);
+        },
+        
+        // Sauvegarder le cache dans localStorage
+        saveToStorage: function() {
+            try {
+                localStorage.setItem('favmastokey_federated_cache', JSON.stringify(this.cache));
+            } catch (e) {
+                // En cas d'erreur (ex: quota dépassé), nettoyer le cache ancien
+                this.cleanup(180); // Nettoyer les entrées plus anciennes que 3 heures
+                try {
+                    localStorage.setItem('favmastokey_federated_cache', JSON.stringify(this.cache));
+                } catch (e) {
+                    console.error("Impossible de sauvegarder le cache même après nettoyage", e);
+                }
+            }
+        },
+        
+        // Charger le cache depuis localStorage
+        loadFromStorage: function() {
+            const savedCache = localStorage.getItem('favmastokey_federated_cache');
+            if (savedCache) {
+                try {
+                    this.cache = JSON.parse(savedCache);
+                    // Nettoyer les entrées trop anciennes au chargement
+                    this.cleanup(1440); // 24 heures
+                } catch (e) {
+                    console.error("Erreur lors du chargement du cache", e);
+                    this.cache = {};
+                }
+            }
+        },
+        
+        // Nettoyer les entrées trop anciennes (en minutes)
+        cleanup: function(maxAgeMinutes) {
+            const now = Date.now();
+            const maxAge = maxAgeMinutes * 60 * 1000;
+            
+            Object.keys(this.cache).forEach(url => {
+                if (now - this.cache[url].timestamp > maxAge) {
+                    delete this.cache[url];
+                }
+            });
+        }
+    };
+    
+    // AMÉLIORATION 4: Suivi des performances API
+    const apiPerformance = {
+        // Statistiques par domaine
+        domainStats: {},
+        
+        // Ajouter une mesure de temps de réponse
+        addResponseTime: function(domain, responseTimeMs, success) {
+            if (!this.domainStats[domain]) {
+                this.domainStats[domain] = {
+                    requestCount: 0,
+                    successCount: 0,
+                    failureCount: 0,
+                    rateLimitCount: 0,
+                    totalResponseTime: 0,
+                    avgResponseTime: 0,
+                    lastRateLimitTime: null,
+                    recommendedDelay: null
+                };
+            }
+            
+            const stats = this.domainStats[domain];
+            stats.requestCount++;
+            stats.totalResponseTime += responseTimeMs;
+            stats.avgResponseTime = stats.totalResponseTime / stats.requestCount;
+            
+            if (success === true) {
+                stats.successCount++;
+            } else if (success === false) {
+                stats.failureCount++;
+            } else if (success === 'rate_limit') {
+                stats.rateLimitCount++;
+                stats.lastRateLimitTime = Date.now();
+                
+                // Calculer un délai recommandé basé sur les échecs de rate-limit
+                // Plus de rate-limits = délai plus long
+                const baseDelay = 30; // Délai de base en secondes
+                stats.recommendedDelay = baseDelay + (Math.min(5, stats.rateLimitCount) * 30);
+            }
+            
+            this.saveToStorage();
+            return stats;
+        },
+        
+        // Obtenir les statistiques pour un domaine
+        getDomainStats: function(domain) {
+            return this.domainStats[domain] || null;
+        },
+        
+        // Obtenir le délai recommandé pour un domaine
+        getRecommendedDelay: function(domain) {
+            const stats = this.getDomainStats(domain);
+            if (stats && stats.recommendedDelay) {
+                return stats.recommendedDelay;
+            }
+            return null;
+        },
+        
+        // Sauvegarder dans localStorage
+        saveToStorage: function() {
+            try {
+                localStorage.setItem('favmastokey_api_performance', JSON.stringify(this.domainStats));
+            } catch (e) {
+                console.error("Erreur lors de la sauvegarde des performances API", e);
+            }
+        },
+        
+        // Charger depuis localStorage
+        loadFromStorage: function() {
+            const saved = localStorage.getItem('favmastokey_api_performance');
+            if (saved) {
+                try {
+                    this.domainStats = JSON.parse(saved);
+                } catch (e) {
+                    console.error("Erreur lors du chargement des performances API", e);
+                    this.domainStats = {};
+                }
+            }
+        }
+    };
+    
+    // AMÉLIORATION 5: Points de sauvegarde intermédiaires
+    const saveCheckpoints = {
+        // Intervalle entre les sauvegardes en millisecondes
+        saveInterval: 5 * 60 * 1000, // 5 minutes par défaut
+        lastSaveTime: null,
+        timer: null,
+        
+        // Démarrer les sauvegardes automatiques
+        start: function() {
+            this.lastSaveTime = Date.now();
+            
+            // Nettoyer l'ancien timer si existant
+            if (this.timer) {
+                clearInterval(this.timer);
+            }
+            
+            // Configurer un nouveau timer
+            this.timer = setInterval(() => {
+                if (isProcessing && !isPaused) {
+                    this.createCheckpoint();
+                }
+            }, this.saveInterval);
+        },
+        
+        // Arrêter les sauvegardes automatiques
+        stop: function() {
+            if (this.timer) {
+                clearInterval(this.timer);
+                this.timer = null;
+            }
+        },
+        
+        // Créer un point de sauvegarde
+        createCheckpoint: function() {
+            if (!isProcessing) return;
+            
+            this.lastSaveTime = Date.now();
+            
+            // Sauvegarder l'état actuel de la migration
+            updateMigrationData(migration.status);
+            
+            // Sauvegarder également le cache de fédération et les performances API
+            federatedCache.saveToStorage();
+            apiPerformance.saveToStorage();
+            
+            // Sauvegarder la file d'attente rate-limit si non vide
+            if (rateLimitQueue.length > 0) {
+                try {
+                    localStorage.setItem('favmastokey_ratelimit_queue', JSON.stringify(rateLimitQueue));
+                } catch (e) {
+                    console.error("Erreur lors de la sauvegarde de la file d'attente rate-limit", e);
+                }
+            }
+            
+            addLogEntry("Point de sauvegarde créé automatiquement", "info");
+        },
+        
+        // Restaurer depuis un point de sauvegarde
+        restore: function() {
+            // La restauration principale est déjà gérée dans le code de démarrage
+            // Restaurer la file d'attente rate-limit si existante
+            const savedQueue = localStorage.getItem('favmastokey_ratelimit_queue');
+            if (savedQueue) {
+                try {
+                    rateLimitQueue = JSON.parse(savedQueue);
+                    if (rateLimitQueue.length > 0) {
+                        addLogEntry(`Restauration de ${rateLimitQueue.length} favoris en attente après rate-limit`, "info");
+                    }
+                } catch (e) {
+                    console.error("Erreur lors de la restauration de la file d'attente rate-limit", e);
+                    rateLimitQueue = [];
+                }
+            }
+        }
+    };
+    
     console.log('Éléments DOM initialisés:', {
         tortoiseCheckbox: !!tortoiseCheckbox,
         tortoiseWarning: !!tortoiseWarning,
         tortoiseOptions: !!tortoiseOptions,
         slowModeCheckbox: !!slowModeCheckbox
     });
+    
+    // Initialisation du cache et des statistiques au chargement
+    federatedCache.loadFromStorage();
+    apiPerformance.loadFromStorage();
     
     // Gérer l'affichage du message d'avertissement pour le mode lent
     if (slowModeCheckbox) {
@@ -401,6 +634,9 @@ document.addEventListener('DOMContentLoaded', function() {
                         autoPauseEnabled.checked = migration.options.autoPauseEnabled;
                     }
                 }
+                
+                // AMÉLIORATION 5: Restaurer depuis les points de sauvegarde
+                saveCheckpoints.restore();
             }
         }
     }
@@ -452,6 +688,10 @@ document.addEventListener('DOMContentLoaded', function() {
         warningCount = 0;
         consecutiveRateLimitErrors = 0;
         adaptiveDelayIncreases = 0;
+        
+        // Réinitialiser la file d'attente rate-limit
+        rateLimitQueue = [];
+        localStorage.removeItem('favmastokey_ratelimit_queue');
         
         migration = {
             status: 'not_started',
@@ -708,6 +948,9 @@ document.addEventListener('DOMContentLoaded', function() {
                             }
                         }
                         
+                        // AMÉLIORATION 5: Restaurer depuis les points de sauvegarde
+                        saveCheckpoints.restore();
+                        
                         // Afficher un résumé
                         addLogEntry(`Reprise de la migration: ${successCount} réussis, ${errorCount} échecs, ${skippedCount} ignorés, ${warningCount} avertissements.`, 'info');
                     } else {
@@ -748,6 +991,9 @@ document.addEventListener('DOMContentLoaded', function() {
             if (migration.status === 'not_started' || migration.startTime === null) {
                 migration.startTime = Date.now();
             }
+            
+            // Démarrer les sauvegardes automatiques
+            saveCheckpoints.start();
             
             // Mettre à jour le statut de la migration
             updateMigrationData('in_progress');
@@ -790,7 +1036,7 @@ document.addEventListener('DOMContentLoaded', function() {
             addLogEntry(`Démarrage de la migration... (${modeName})`, 'info');
             
             // Lancer le processus de migration
-            processBatch();
+            processNextBatch();
         });
     }
     
@@ -808,6 +1054,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 
                 // Mettre à jour le statut de la migration
                 updateMigrationData('paused');
+                
+                // Arrêter les sauvegardes automatiques
+                saveCheckpoints.stop();
             } else {
                 pauseMigration.textContent = 'Pause';
                 addLogEntry('Reprise de la migration...', 'info');
@@ -816,7 +1065,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 // Mettre à jour le statut de la migration
                 updateMigrationData('in_progress');
                 
-                processBatch();
+                // Redémarrer les sauvegardes automatiques
+                saveCheckpoints.start();
+                
+                // Reprendre le traitement
+                processNextBatch();
             }
         });
     }
@@ -836,6 +1089,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 isProcessing = false;
                 isPaused = false;
                 rateLimitPauseActive = false;
+                
+                // Arrêter les sauvegardes automatiques
+                saveCheckpoints.stop();
                 
                 // Annuler le timer de reprise automatique si en cours
                 if (autoRestartTimer) {
@@ -859,33 +1115,35 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     
     /**
-     * Traite un lot de favoris
+     * Point d'entrée principal du processus de traitement des favoris
+     * Gère à la fois les favoris normaux et ceux en file d'attente après rate-limit
      */
-    function processBatch() {
-        if (!isProcessing || isPaused || currentIndex >= totalItems) {
-            if (currentIndex >= totalItems) {
-                // Migration terminée
-                isProcessing = false;
-                const summary = `Migration terminée ! ${successCount} publications ajoutées aux favoris, ${errorCount} erreurs, ${skippedCount} déjà présentes, ${warningCount} avertissements.`;
-                addLogEntry(summary, 'success');
-                
-                startMigration.classList.remove('d-none');
-                startMigration.textContent = 'Terminer';
-                startMigration.addEventListener('click', function() {
-                    // Nettoyer localStorage et retourner à l'étape 1
-                    localStorage.removeItem('favmastokey_favorites');
-                    localStorage.removeItem('favmastokey_migration');
-                    step3.classList.add('d-none');
-                    step1.classList.remove('d-none');
-                });
-                pauseMigration.classList.add('d-none');
-                
-                // Mettre à jour la progression à 100%
-                updateProgress(100);
-                
-                // Mettre à jour le statut de la migration
-                updateMigrationData('completed');
+    function processNextBatch() {
+        if (!isProcessing || isPaused) {
+            return;
+        }
+        
+        // AMÉLIORATION 1: Vérifier d'abord la file d'attente des favoris en rate-limit
+        if (rateLimitQueue.length > 0) {
+            addLogEntry(`Traitement des favoris en attente après rate-limit (${rateLimitQueue.length} restants)`, 'info');
+            const urlToRetry = rateLimitQueue.shift();
+            
+            // Enregistrer l'état de la file d'attente dans localStorage
+            if (rateLimitQueue.length > 0) {
+                localStorage.setItem('favmastokey_ratelimit_queue', JSON.stringify(rateLimitQueue));
+            } else {
+                localStorage.removeItem('favmastokey_ratelimit_queue');
             }
+            
+            // Traiter cette URL spécifique
+            processBatch([urlToRetry], true);
+            return;
+        }
+        
+        // Vérifier si nous avons terminé
+        if (currentIndex >= totalItems) {
+            // Migration terminée
+            finishMigration();
             return;
         }
         
@@ -893,36 +1151,49 @@ document.addEventListener('DOMContentLoaded', function() {
         let isTortoiseMode = tortoiseCheckbox && tortoiseCheckbox.checked;
         let isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
         
-        console.log('État des modes avant traitement du lot:', { 
-            isTortoiseMode, 
-            isSlowMode,
-            tortoiseCheckboxExists: !!tortoiseCheckbox,
-            tortoiseCheckboxState: tortoiseCheckbox ? tortoiseCheckbox.checked : 'N/A'
-        });
-        
         // Nombre d'éléments à traiter dans ce lot
-        const batchSize = (isTortoiseMode || isSlowMode) ? 1 : 2; // Toujours un seul élément en mode lent ou tortue
+        const batchSize = (isTortoiseMode || isSlowMode) ? 1 : 2;
         const endIndex = Math.min(currentIndex + batchSize, totalItems);
         
         // Préparer les éléments du lot
         const batch = favoritesList.slice(currentIndex, endIndex);
         
+        // Traiter le lot normal
+        processBatch(batch, false);
+    }
+    
+    /**
+     * Traite un lot de favoris
+     * @param {Array} batch - URLs à traiter
+     * @param {boolean} isRetry - Indique si c'est une tentative après rate-limit
+     */
+    function processBatch(batch, isRetry = false) {
+        if (!isProcessing || isPaused) {
+            return;
+        }
+        
         // Mettre à jour la progression actuelle
         currentProgress.classList.add('active');
         updateProgress();
         
-        // Ajouter une entrée dans le journal
-        addLogEntry(`Traitement du lot ${currentIndex + 1} à ${endIndex}...`, 'info');
+        // Ajouter une entrée dans le journal si ce n'est pas une tentative après rate-limit
+        if (!isRetry) {
+            const endIndex = Math.min(currentIndex + batch.length, totalItems);
+            addLogEntry(`Traitement du lot ${currentIndex + 1} à ${endIndex}...`, 'info');
+        }
         
         // Compteur de tentatives pour cette requête
         let retryAttempt = 0;
         const maxRetries = 3;
         
+        // Variables pour mesurer les performances
+        const requestStartTime = Date.now();
+        
         // Fonction pour envoyer la requête avec retry automatique
         function sendRequest() {
             // Déterminer le délai à utiliser - Assurez-vous que les valeurs sont à jour
-            isTortoiseMode = tortoiseCheckbox && tortoiseCheckbox.checked;
-            isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
+            let isTortoiseMode = tortoiseCheckbox && tortoiseCheckbox.checked;
+            let isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
             
             let delaySeconds = 3;
             if (isTortoiseMode && tortoiseDelay) {
@@ -931,10 +1202,38 @@ document.addEventListener('DOMContentLoaded', function() {
                 delaySeconds = parseInt(slowModeDelay.value);
             }
             
+            // AMÉLIORATION 3: Vérifier le cache pour les URLs du lot
+            // Préparer les données avec le cache quand disponible
+            const batchData = batch.map(url => {
+                if (federatedCache.has(url)) {
+                    return {
+                        url: url,
+                        cached: true,
+                        cachedId: federatedCache.get(url)
+                    };
+                }
+                return {
+                    url: url,
+                    cached: false
+                };
+            });
+            
+            // Journaliser les URLs mises en cache
+            const cachedCount = batchData.filter(item => item.cached).length;
+            if (cachedCount > 0) {
+                console.log(`${cachedCount}/${batchData.length} URLs trouvées dans le cache de fédération`, batchData);
+                
+                // Ajouter une entrée dans le journal si toutes les URLs sont cachées
+                if (cachedCount === batchData.length) {
+                    addLogEntry(`Traitement accéléré: tous les IDs déjà connus pour ce lot`, 'info');
+                }
+            }
+            
             console.log('Envoi de la requête avec paramètres:', {
                 tortoiseMode: isTortoiseMode,
                 slowMode: isSlowMode,
-                delaySeconds: delaySeconds
+                delaySeconds: delaySeconds,
+                batchWithCache: batchData
             });
             
             fetch('process.php', {
@@ -944,16 +1243,21 @@ document.addEventListener('DOMContentLoaded', function() {
                 },
                 body: JSON.stringify({
                     batch: batch,
+                    batchData: batchData, // Inclure les données du cache
                     currentIndex: currentIndex,
                     totalItems: totalItems,
                     slowMode: isSlowMode,
                     tortoiseMode: isTortoiseMode,
-                    delaySeconds: delaySeconds
+                    delaySeconds: delaySeconds,
+                    useCachedIds: true // Indiquer au serveur d'utiliser les IDs en cache quand disponibles
                 }),
                 // Augmenter le timeout pour éviter les erreurs de limite de temps
                 timeout: 60000
             })
             .then(response => {
+                // Calculer le temps de réponse
+                const responseTime = Date.now() - requestStartTime;
+                
                 // Vérifier si la réponse est au format JSON
                 const contentType = response.headers.get('content-type');
                 if (!contentType || !contentType.includes('application/json')) {
@@ -962,15 +1266,18 @@ document.addEventListener('DOMContentLoaded', function() {
                         throw new Error(`Réponse non-JSON reçue: ${text.substring(0, 100)}${text.length > 100 ? '...' : ''}`);
                     });
                 }
-                return response.json();
+                return response.json().then(data => ({ data, responseTime }));
             })
-            .then(data => {
+            .then(({ data, responseTime }) => {
                 if (data.success) {
                     // Traiter les résultats
                     let hasRateLimitError = false;
+                    let allAlreadyFavorited = true; // Pour AMÉLIORATION 2
                     
                     if (data.results && data.results.length) {
-                        data.results.forEach(result => {
+                        data.results.forEach((result, index) => {
+                            const url = batch[index];
+                            
                             // Construction du message avec détails si disponibles
                             let message = result.message;
                             if (result.details) {
@@ -978,6 +1285,29 @@ document.addEventListener('DOMContentLoaded', function() {
                             }
                             
                             addLogEntry(message, result.status);
+                            
+                            // AMÉLIORATION 3: Mettre à jour le cache avec les résultats réussis
+                            if (result.status === 'success' && result.misskey_id) {
+                                federatedCache.add(url, result.misskey_id);
+                            }
+                            
+                            // AMÉLIORATION 4: Mettre à jour les statistiques de performance API
+                            const domain = extractDomain(url);
+                            let apiSuccess = result.status === 'success' ? true : 
+                                   (result.status === 'error' || result.status === 'warning') ? false : null;
+                            
+                            if (result.error_type === 'rate_limit') {
+                                apiSuccess = 'rate_limit';
+                            }
+                            
+                            if (domain) {
+                                apiPerformance.addResponseTime(domain, responseTime, apiSuccess);
+                            }
+                            
+                            // AMÉLIORATION 2: Vérifier si c'est déjà favoris pour accélérer le traitement
+                            if (result.status !== 'info' || result.error_type !== 'already_favorited') {
+                                allAlreadyFavorited = false;
+                            }
                             
                             // Mettre à jour les compteurs
                             if (result.status === 'success') {
@@ -990,16 +1320,27 @@ document.addEventListener('DOMContentLoaded', function() {
                             } else if (result.status === 'warning') {
                                 warningCount++;
                                 
-                                // Détecter les erreurs de rate limit
+                                // AMÉLIORATION 1: Gérer les erreurs de rate limit
                                 if (result.error_type === 'rate_limit') {
                                     hasRateLimitError = true;
+                                    
+                                    // Ajouter à la file d'attente pour réessayer plus tard
+                                    if (!rateLimitQueue.includes(url)) {
+                                        rateLimitQueue.push(url);
+                                        addLogEntry(`URL ajoutée à la file d'attente pour réessai après rate-limit: ${url}`, 'info');
+                                        
+                                        // Sauvegarder la file d'attente
+                                        localStorage.setItem('favmastokey_ratelimit_queue', JSON.stringify(rateLimitQueue));
+                                    }
                                 }
                             }
                         });
                     }
                     
-                    // Mettre à jour l'index
-                    currentIndex = endIndex;
+                    // Mettre à jour l'index si ce n'est pas un réessai après rate-limit
+                    if (!isRetry) {
+                        currentIndex = Math.min(currentIndex + batch.length, totalItems);
+                    }
                     
                     // Mettre à jour la progression
                     updateProgress(data.progress.percentage);
@@ -1017,72 +1358,11 @@ document.addEventListener('DOMContentLoaded', function() {
                             return;
                         } else if (consecutiveRateLimitErrors >= 2) {
                             // Si 2 erreurs consécutives, augmenter le délai automatiquement
-                            if (!isTortoiseMode && !isSlowMode) {
-                                // Recommander le mode lent
-                                addLogEntry("Activation automatique du mode ultra-lent suite à des limitations d'API répétées", "warning");
-                                if (slowModeCheckbox) {
-                                    slowModeCheckbox.checked = true;
-                                    
-                                    // Mettre à jour l'affichage
-                                    if (slowModeWarning) {
-                                        slowModeWarning.classList.remove('d-none');
-                                    }
-                                    if (slowModeOptions) {
-                                        slowModeOptions.classList.remove('d-none');
-                                    }
-                                    
-                                    // Mettre à jour les options de migration
-                                    migration.options.slowMode = true;
-                                    isSlowMode = true;
-                                    
-                                    // Sauvegarder dans localStorage
-                                    updateMigrationData('in_progress', data.progress);
-                                }
-                            } else if (isSlowMode && !isTortoiseMode) {
-                                // Recommander le mode tortue
-                                addLogEntry("Activation automatique du mode tortue suite à des limitations d'API répétées en mode lent", "warning");
-                                if (tortoiseCheckbox) {
-                                    tortoiseCheckbox.checked = true;
-                                    
-                                    // Désactiver le mode lent
-                                    if (slowModeCheckbox) {
-                                        slowModeCheckbox.checked = false;
-                                        if (slowModeWarning) {
-                                            slowModeWarning.classList.add('d-none');
-                                        }
-                                        if (slowModeOptions) {
-                                            slowModeOptions.classList.add('d-none');
-                                        }
-                                    }
-                                    
-                                    // Mettre à jour l'affichage
-                                    if (tortoiseWarning) {
-                                        tortoiseWarning.classList.remove('d-none');
-                                    }
-                                    if (tortoiseOptions) {
-                                        tortoiseOptions.classList.remove('d-none');
-                                    }
-                                    
-                                    // Mettre à jour les options de migration
-                                    migration.options.slowMode = false;
-                                    migration.options.tortoiseMode = true;
-                                    isSlowMode = false;
-                                    isTortoiseMode = true;
-                                    
-                                    // Sauvegarder dans localStorage
-                                    updateMigrationData('in_progress', data.progress);
-                                }
-                            } else if (isTortoiseMode) {
-                                // Augmenter le délai si possible
-                                increaseAdaptiveDelay();
-                            }
-                            
-                            // Attendre plus longtemps avant la prochaine requête
-                            const extraDelayInSec = 30;
-                            addLogEntry(`Ajout d'un délai supplémentaire de ${extraDelayInSec} secondes pour éviter les limitations d'API`, 'info');
+                            // AMÉLIORATION 4: Utiliser les statistiques pour ajuster le délai
+                            adjustDelayBasedOnPerformance();
                             
                             // Traiter le lot suivant après un délai plus long
-                            setTimeout(processBatch, extraDelayInSec * 1000);
+                            setTimeout(processNextBatch, 30000); // 30 secondes de pause supplémentaire
                             return;
                         }
                     } else {
@@ -1105,6 +1385,14 @@ document.addEventListener('DOMContentLoaded', function() {
                         }
                     }
                     
+                    // AMÉLIORATION 2: Accélérer quand tous les favoris sont déjà traités
+                    if (allAlreadyFavorited) {
+                        // Pas besoin d'attendre le délai complet pour les notes déjà dans les favoris
+                        addLogEntry(`Tous les favoris de ce lot sont déjà présents, traitement immédiat du lot suivant`, 'info');
+                        processNextBatch();
+                        return;
+                    }
+                    
                     // Traiter le lot suivant après un délai adapté au mode
                     let nextBatchDelay = 3000; // Délai par défaut
                     
@@ -1124,7 +1412,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         console.log('Utilisation du délai normal:', nextBatchDelay);
                     }
                     
-                    setTimeout(processBatch, nextBatchDelay);
+                    setTimeout(processNextBatch, nextBatchDelay);
                 } else {
                     // Gérer l'erreur
                     addLogEntry('Erreur: ' + data.message, 'error');
@@ -1169,6 +1457,127 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // Lancer la requête
         sendRequest();
+    }
+    
+    /**
+     * Terminer la migration avec succès
+     */
+    function finishMigration() {
+        isProcessing = false;
+        
+        // Arrêter les sauvegardes automatiques
+        saveCheckpoints.stop();
+        
+        const summary = `Migration terminée ! ${successCount} publications ajoutées aux favoris, ${errorCount} échecs, ${skippedCount} déjà présentes, ${warningCount} avertissements.`;
+        addLogEntry(summary, 'success');
+        
+        // Si des URLs sont encore dans la file d'attente rate-limit, avertir l'utilisateur
+        if (rateLimitQueue.length > 0) {
+            addLogEntry(`ATTENTION: ${rateLimitQueue.length} favoris n'ont pas pu être traités à cause de limitations d'API. Vous pouvez redémarrer la migration plus tard pour réessayer.`, 'warning');
+        }
+        
+        startMigration.classList.remove('d-none');
+        startMigration.textContent = 'Terminer';
+        startMigration.addEventListener('click', function() {
+            // Nettoyer localStorage et retourner à l'étape 1
+            localStorage.removeItem('favmastokey_favorites');
+            localStorage.removeItem('favmastokey_migration');
+            localStorage.removeItem('favmastokey_ratelimit_queue');
+            
+            // Conserver le cache de fédération et les performances API pour accélérer les futures migrations
+            federatedCache.cleanup(1440); // Nettoyer les entrées plus vieilles de 24h
+            federatedCache.saveToStorage();
+            
+            step3.classList.add('d-none');
+            step1.classList.remove('d-none');
+        });
+        pauseMigration.classList.add('d-none');
+        
+        // Mettre à jour la progression à 100%
+        updateProgress(100);
+        
+        // Mettre à jour le statut de la migration
+        updateMigrationData('completed');
+    }
+    
+    /**
+     * Ajuste le délai en fonction des performances observées
+     * AMÉLIORATION 4: Utiliser les statistiques pour ajuster le délai de manière intelligente
+     */
+    function adjustDelayBasedOnPerformance() {
+        // Identifier les domaines principaux
+        const domains = [];
+        
+        // Explorer les URLs récentes pour identifier les domaines
+        const startIndex = Math.max(0, currentIndex - 10);
+        const recentUrls = favoritesList.slice(startIndex, currentIndex);
+        
+        recentUrls.forEach(url => {
+            const domain = extractDomain(url);
+            if (domain && !domains.includes(domain)) {
+                domains.push(domain);
+            }
+        });
+        
+        // Trouver le domaine le plus problématique
+        let worstDomain = null;
+        let maxRateLimits = 0;
+        
+        domains.forEach(domain => {
+            const stats = apiPerformance.getDomainStats(domain);
+            if (stats && stats.rateLimitCount > maxRateLimits) {
+                maxRateLimits = stats.rateLimitCount;
+                worstDomain = domain;
+            }
+        });
+        
+        if (worstDomain) {
+            const stats = apiPerformance.getDomainStats(worstDomain);
+            const recommendedDelay = stats.recommendedDelay;
+            
+            if (recommendedDelay) {
+                if (tortoiseCheckbox && tortoiseCheckbox.checked && tortoiseDelay && tortoiseDelayValue) {
+                    // Vérifier si le délai recommandé est supérieur au délai actuel
+                    const currentDelay = parseInt(tortoiseDelay.value);
+                    if (recommendedDelay > currentDelay) {
+                        const newDelay = Math.min(300, recommendedDelay);
+                        tortoiseDelay.value = newDelay;
+                        tortoiseDelayValue.textContent = newDelay;
+                        migration.options.tortoiseDelaySeconds = newDelay;
+                        addLogEntry(`Délai du mode tortue ajusté à ${newDelay}s basé sur les performances avec ${worstDomain}`, 'warning');
+                    }
+                } else if (slowModeCheckbox && slowModeCheckbox.checked && slowModeDelay && delayValue) {
+                    // Vérifier si le délai recommandé est supérieur au délai actuel
+                    const currentDelay = parseInt(slowModeDelay.value);
+                    if (recommendedDelay > currentDelay) {
+                        const newDelay = Math.min(300, recommendedDelay);
+                        slowModeDelay.value = newDelay;
+                        delayValue.textContent = newDelay;
+                        migration.options.delaySeconds = newDelay;
+                        addLogEntry(`Délai du mode lent ajusté à ${newDelay}s basé sur les performances avec ${worstDomain}`, 'warning');
+                    }
+                } else {
+                    // Suggérer d'activer le mode lent avec le délai recommandé
+                    addLogEntry(`Activez le mode lent avec un délai d'au moins ${recommendedDelay}s pour éviter les limitations avec ${worstDomain}`, 'warning');
+                }
+            }
+        } else {
+            // Méthode de secours si aucun domaine problématique identifié
+            increaseAdaptiveDelay();
+        }
+    }
+    
+    /**
+     * Extrait le nom de domaine d'une URL
+     */
+    function extractDomain(url) {
+        try {
+            const parsedUrl = new URL(url);
+            return parsedUrl.hostname;
+        } catch (e) {
+            console.error("URL invalide:", url);
+            return null;
+        }
     }
     
     /**
