@@ -244,6 +244,53 @@ function validate_misskey_token($instance, $token) {
 }
 
 /**
+ * Vérifie si une note est déjà dans les favoris
+ * 
+ * @param string $instance Instance Misskey
+ * @param string $note_id ID de la note à vérifier
+ * @param string $token Token d'accès
+ * @return array Résultat de la vérification
+ */
+function check_if_favorited($instance, $note_id, $token) {
+    // Endpoint pour récupérer le statut de favori d'une note
+    $endpoint = '/api/notes/show';
+    
+    // Données pour la requête
+    $data = [
+        'noteId' => $note_id
+    ];
+    
+    // Effectuer la requête
+    $result = misskey_api_request($instance, $endpoint, $data, $token);
+    
+    if ($result['success'] && isset($result['data'])) {
+        // La note existe et nous avons une réponse
+        // Vérifier si l'utilisateur a déjà mis cette note en favori
+        if (isset($result['data']['isFavorited']) && $result['data']['isFavorited'] === true) {
+            return [
+                'success' => true,
+                'is_favorited' => true,
+                'message' => 'Cette note est déjà dans vos favoris'
+            ];
+        } else {
+            return [
+                'success' => true,
+                'is_favorited' => false,
+                'message' => 'Cette note n\'est pas encore dans vos favoris'
+            ];
+        }
+    }
+    
+    // En cas d'erreur ou si la note n'existe pas
+    return [
+        'success' => false,
+        'is_favorited' => false,
+        'message' => isset($result['message']) ? $result['message'] : 'Impossible de vérifier le statut de favori',
+        'error_code' => isset($result['error_code']) ? $result['error_code'] : 'UNKNOWN_ERROR'
+    ];
+}
+
+/**
  * Recherche une note Mastodon sur le réseau fédéré de Misskey
  * Utilise l'endpoint ap/show qui s'est avéré le plus fiable avec différentes instances
  * 

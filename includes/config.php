@@ -29,7 +29,7 @@ $config = [
     // Informations de l'application 
     'app_name' => 'FavMasToKey',
     'app_description' => 'Outil de transfert des favoris de Mastodon vers Misskey',
-    'app_version' => '0.4.1', // Mise à jour de la version pour le mode ultra-lent
+    'app_version' => '0.5.0', // Mise à jour de la version pour le mode tortue
     
     // URL de base - Utilisée pour les liens dans l'application
     'app_url' => 'https://concepts.esenjin.xyz/favmastokey', // Remplacez par l'URL exacte de votre application
@@ -41,12 +41,18 @@ $config = [
     'batch_size' => 2,
     'timeout' => 90,
     'max_retries' => 3,
-    'delay_between_requests' => 3000,    // Délai normal entre les requêtes (en millisecondes)
-    'slow_mode_delay' => 30000,          // Délai par défaut en mode lent (30 secondes)
-    'slow_mode_min' => 10000,            // Délai minimum pour le mode lent (10 secondes)
-    'slow_mode_max' => 60000,            // Délai maximum pour le mode lent (60 secondes)
-    'adaptive_delay_step' => 5000,       // Pas d'augmentation du délai en cas de rate limiting (5 secondes)
-    'adaptive_delay_max_increases' => 3   // Nombre maximum d'augmentations automatiques du délai
+    'delay_between_requests' => 3000,     // Délai normal entre les requêtes (en millisecondes)
+    'slow_mode_delay' => 30000,           // Délai par défaut en mode lent (30 secondes)
+    'slow_mode_min' => 10000,             // Délai minimum pour le mode lent (10 secondes)
+    'slow_mode_max' => 300000,            // Délai maximum pour le mode lent (5 minutes)
+    'adaptive_delay_step' => 5000,        // Pas d'augmentation du délai en cas de rate limiting (5 secondes)
+    'adaptive_delay_max_increases' => 3,   // Nombre maximum d'augmentations automatiques du délai
+    
+    // Paramètres pour le mode tortue
+    'tortoise_mode_delay' => 120000,      // Délai par défaut en mode tortue (2 minutes)
+    'tortoise_mode_min' => 60000,         // Délai minimum pour le mode tortue (1 minute)
+    'tortoise_mode_max' => 300000,        // Délai maximum pour le mode tortue (5 minutes)
+    'auto_pause_duration' => 15,          // Durée de pause automatique en minutes
 ];
 
 // Session

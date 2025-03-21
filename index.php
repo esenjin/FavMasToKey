@@ -235,9 +235,10 @@ if (isset($_SESSION['messages'])) {
                                 </div>
                                 <?php endif; ?>
                                 
+                                <!-- Mode lent -->
                                 <div class="form-check form-switch mb-3">
                                     <input class="form-check-input" type="checkbox" id="slow-mode">
-                                    <label class="form-check-label" for="slow-mode">Mode ultra-lent</label>
+                                    <label class="form-check-label" for="slow-mode">Mode lent</label>
                                     <div class="form-text">Activez cette option pour les instances Misskey avec des limitations d'API strictes</div>
                                 </div>
                                 
@@ -251,9 +252,35 @@ if (isset($_SESSION['messages'])) {
                                 </div>
                                 
                                 <div id="slow-mode-warning" class="alert alert-warning mb-4 d-none">
-                                    <strong>Mode ultra-lent activé</strong>
-                                    <p>Ce mode ajoute des délais très importants entre les requêtes (30 secondes par défaut) et ne traite qu'un seul favori à la fois. Cela rend l'importation beaucoup plus lente mais évite presque complètement le risque de blocage par l'API.</p>
+                                    <strong>Mode lent activé</strong>
+                                    <p>Ce mode ajoute des délais importants entre les requêtes (30 secondes par défaut) et ne traite qu'un seul favori à la fois. Cela rend l'importation plus lente mais permet d'éviter (dans une certaine mesure) le risque de blocage par l'API.</p>
                                     <p class="mb-0">Recommandé si vous rencontrez systématiquement des erreurs de limite de taux (rate limit) ou si votre instance Misskey est extrêmement stricte sur le nombre de requêtes autorisées.</p>
+                                </div>
+
+                                <!-- Mode tortue -->
+                                <div class="form-check form-switch mb-3">
+                                    <input class="form-check-input" type="checkbox" id="tortoise-mode">
+                                    <label class="form-check-label" for="tortoise-mode">Mode tortue</label>
+                                    <div class="form-text">Activez cette option pour les instances Misskey avec des limitations d'API extrêmement strictes</div>
+                                </div>
+
+                                <div id="tortoise-mode-options" class="mb-4 d-none">
+                                    <label for="tortoise-mode-delay" class="form-label">Délai entre les requêtes : <span id="tortoise-delay-value">120</span> secondes</label>
+                                    <input type="range" class="form-range" id="tortoise-mode-delay" min="60" max="300" step="30" value="120">
+                                    <div class="d-flex justify-content-between small text-muted">
+                                        <span>60s (plus rapide)</span>
+                                        <span>300s (5 min)</span>
+                                    </div>
+                                    <div class="form-check mt-2">
+                                        <input class="form-check-input" type="checkbox" id="auto-pause-enabled" checked>
+                                        <label class="form-check-label" for="auto-pause-enabled">Pauses automatiques après détection de rate limit</label>
+                                    </div>
+                                </div>
+
+                                <div id="tortoise-mode-warning" class="alert alert-warning mb-4 d-none">
+                                    <strong>Mode tortue activé</strong>
+                                    <p>Ce mode utilise des délais extrêmement longs entre les requêtes (2-5 minutes par défaut) et effectue des pauses automatiques de 15 minutes lorsque des limitations d'API sont détectées.</p>
+                                    <p class="mb-0">Utilisez ce mode pour les instances Misskey avec des limites d'API très strictes. La migration sera <strong>extrêmement lente</strong> mais devrait pouvoir terminer sans interventions manuelles fréquentes.</p>
                                 </div>
                                 
                                 <div class="mb-4">

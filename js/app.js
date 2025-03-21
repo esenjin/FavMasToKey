@@ -24,6 +24,14 @@ document.addEventListener('DOMContentLoaded', function() {
     const slowModeDelay = document.getElementById('slow-mode-delay');
     const delayValue = document.getElementById('delay-value');
     
+    // Éléments pour le mode tortue
+    const tortoiseCheckbox = document.getElementById('tortoise-mode');
+    const tortoiseWarning = document.getElementById('tortoise-mode-warning');
+    const tortoiseOptions = document.getElementById('tortoise-mode-options');
+    const tortoiseDelay = document.getElementById('tortoise-mode-delay');
+    const tortoiseDelayValue = document.getElementById('tortoise-delay-value');
+    const autoPauseEnabled = document.getElementById('auto-pause-enabled');
+    
     // Variables globales
     let favoritesList = [];
     let currentIndex = 0;
@@ -36,8 +44,10 @@ document.addEventListener('DOMContentLoaded', function() {
     let warningCount = 0;
     let consecutiveRateLimitErrors = 0;
     let adaptiveDelayIncreases = 0;
+    let autoRestartTimer = null;
+    let rateLimitPauseActive = false;
     let migration = {
-        status: 'not_started', // not_started, in_progress, paused, completed, error
+        status: 'not_started', // not_started, in_progress, paused, completed, error, auto_paused
         startTime: null,
         lastUpdateTime: null,
         progress: {
@@ -53,24 +63,46 @@ document.addEventListener('DOMContentLoaded', function() {
         },
         options: {
             slowMode: false,
-            delaySeconds: 30
+            delaySeconds: 30,
+            tortoiseMode: false,
+            tortoiseDelaySeconds: 120,
+            autoPauseEnabled: true
         }
     };
+    
+    console.log('Éléments DOM initialisés:', {
+        tortoiseCheckbox: !!tortoiseCheckbox,
+        tortoiseWarning: !!tortoiseWarning,
+        tortoiseOptions: !!tortoiseOptions,
+        slowModeCheckbox: !!slowModeCheckbox
+    });
     
     // Gérer l'affichage du message d'avertissement pour le mode lent
     if (slowModeCheckbox) {
         slowModeCheckbox.addEventListener('change', function() {
-            if (slowModeWarning) {
-                if (this.checked) {
-                    slowModeWarning.classList.remove('d-none');
-                    if (slowModeOptions) {
-                        slowModeOptions.classList.remove('d-none');
+            if (this.checked) {
+                console.log('Mode lent activé');
+                slowModeWarning.classList.remove('d-none');
+                if (slowModeOptions) {
+                    slowModeOptions.classList.remove('d-none');
+                }
+                
+                // Désactiver le mode tortue s'il est activé
+                if (tortoiseCheckbox && tortoiseCheckbox.checked) {
+                    console.log('Désactivation du mode tortue (conflit)');
+                    tortoiseCheckbox.checked = false;
+                    if (tortoiseWarning) {
+                        tortoiseWarning.classList.add('d-none');
                     }
-                } else {
-                    slowModeWarning.classList.add('d-none');
-                    if (slowModeOptions) {
-                        slowModeOptions.classList.add('d-none');
+                    if (tortoiseOptions) {
+                        tortoiseOptions.classList.add('d-none');
                     }
+                }
+            } else {
+                console.log('Mode lent désactivé');
+                slowModeWarning.classList.add('d-none');
+                if (slowModeOptions) {
+                    slowModeOptions.classList.add('d-none');
                 }
             }
             
@@ -80,16 +112,13 @@ document.addEventListener('DOMContentLoaded', function() {
             // Sauvegarder dans localStorage
             if (localStorage.getItem('favmastokey_migration')) {
                 const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
-                savedMigration.options = { 
-                    slowMode: this.checked,
-                    delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30
-                };
+                savedMigration.options.slowMode = this.checked;
                 localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
             }
         });
     }
     
-    // Gérer le curseur de délai
+    // Gérer le curseur de délai pour le mode lent
     if (slowModeDelay && delayValue) {
         slowModeDelay.addEventListener('input', function() {
             delayValue.textContent = this.value;
@@ -102,6 +131,93 @@ document.addEventListener('DOMContentLoaded', function() {
                 const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
                 if (savedMigration.options) {
                     savedMigration.options.delaySeconds = parseInt(this.value);
+                    localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+                }
+            }
+        });
+    }
+    
+    // Gérer l'affichage du message d'avertissement pour le mode tortue
+    if (tortoiseCheckbox) {
+        tortoiseCheckbox.addEventListener('change', function() {
+            console.log('Changement du mode tortue:', this.checked);
+            
+            if (this.checked) {
+                // Désactiver le mode lent s'il est activé
+                if (slowModeCheckbox && slowModeCheckbox.checked) {
+                    console.log('Désactivation du mode lent (conflit)');
+                    slowModeCheckbox.checked = false;
+                    if (slowModeWarning) {
+                        slowModeWarning.classList.add('d-none');
+                    }
+                    if (slowModeOptions) {
+                        slowModeOptions.classList.add('d-none');
+                    }
+                }
+                
+                // Activer le mode tortue
+                if (tortoiseWarning) {
+                    tortoiseWarning.classList.remove('d-none');
+                }
+                if (tortoiseOptions) {
+                    tortoiseOptions.classList.remove('d-none');
+                }
+                
+                console.log('Mode tortue activé avec succès');
+            } else {
+                // Désactiver le mode tortue
+                if (tortoiseWarning) {
+                    tortoiseWarning.classList.add('d-none');
+                }
+                if (tortoiseOptions) {
+                    tortoiseOptions.classList.add('d-none');
+                }
+                
+                console.log('Mode tortue désactivé avec succès');
+            }
+            
+            // Mettre à jour les options de migration
+            migration.options.tortoiseMode = this.checked;
+            
+            // Sauvegarder dans localStorage
+            if (localStorage.getItem('favmastokey_migration')) {
+                const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
+                savedMigration.options.tortoiseMode = this.checked;
+                localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+            }
+        });
+    }
+    
+    // Gérer le curseur de délai du mode tortue
+    if (tortoiseDelay && tortoiseDelayValue) {
+        tortoiseDelay.addEventListener('input', function() {
+            tortoiseDelayValue.textContent = this.value;
+            
+            // Mettre à jour les options de migration
+            migration.options.tortoiseDelaySeconds = parseInt(this.value);
+            
+            // Sauvegarder dans localStorage
+            if (localStorage.getItem('favmastokey_migration')) {
+                const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
+                if (savedMigration.options) {
+                    savedMigration.options.tortoiseDelaySeconds = parseInt(this.value);
+                    localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+                }
+            }
+        });
+    }
+    
+    // Gérer l'option de pause automatique
+    if (autoPauseEnabled) {
+        autoPauseEnabled.addEventListener('change', function() {
+            // Mettre à jour les options de migration
+            migration.options.autoPauseEnabled = this.checked;
+            
+            // Sauvegarder dans localStorage
+            if (localStorage.getItem('favmastokey_migration')) {
+                const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
+                if (savedMigration.options) {
+                    savedMigration.options.autoPauseEnabled = this.checked;
                     localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
                 }
             }
@@ -170,7 +286,10 @@ document.addEventListener('DOMContentLoaded', function() {
                         },
                         options: {
                             slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false,
-                            delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30
+                            delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30,
+                            tortoiseMode: tortoiseCheckbox ? tortoiseCheckbox.checked : false,
+                            tortoiseDelaySeconds: tortoiseDelay ? parseInt(tortoiseDelay.value) : 120,
+                            autoPauseEnabled: autoPauseEnabled ? autoPauseEnabled.checked : true
                         }
                     };
                     
@@ -216,6 +335,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 currentIndex = migration.progress.current;
                 updateProgress(migration.progress.percentage);
                 
+                // Restaurer les statistiques
+                successCount = migration.stats.success || 0;
+                errorCount = migration.stats.error || 0;
+                skippedCount = migration.stats.skipped || 0;
+                warningCount = migration.stats.warning || 0;
+                
                 // Restaurer l'état du mode lent si disponible
                 if (migration.options) {
                     // Restaurer l'état du mode lent
@@ -242,6 +367,38 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (migration.options.delaySeconds && slowModeDelay && delayValue) {
                         slowModeDelay.value = migration.options.delaySeconds;
                         delayValue.textContent = migration.options.delaySeconds;
+                    }
+                    
+                    // Restaurer l'état du mode tortue
+                    if (migration.options.tortoiseMode !== undefined && tortoiseCheckbox) {
+                        tortoiseCheckbox.checked = migration.options.tortoiseMode;
+                        console.log('État du mode tortue restauré:', migration.options.tortoiseMode);
+                        
+                        // Mettre à jour l'affichage de l'avertissement
+                        if (tortoiseWarning) {
+                            if (migration.options.tortoiseMode) {
+                                tortoiseWarning.classList.remove('d-none');
+                                if (tortoiseOptions) {
+                                    tortoiseOptions.classList.remove('d-none');
+                                }
+                            } else {
+                                tortoiseWarning.classList.add('d-none');
+                                if (tortoiseOptions) {
+                                    tortoiseOptions.classList.add('d-none');
+                                }
+                            }
+                        }
+                    }
+                    
+                    // Restaurer la valeur du délai tortue
+                    if (migration.options.tortoiseDelaySeconds && tortoiseDelay && tortoiseDelayValue) {
+                        tortoiseDelay.value = migration.options.tortoiseDelaySeconds;
+                        tortoiseDelayValue.textContent = migration.options.tortoiseDelaySeconds;
+                    }
+                    
+                    // Restaurer l'état de pause automatique
+                    if (migration.options.autoPauseEnabled !== undefined && autoPauseEnabled) {
+                        autoPauseEnabled.checked = migration.options.autoPauseEnabled;
                     }
                 }
             }
@@ -274,7 +431,10 @@ document.addEventListener('DOMContentLoaded', function() {
         
         migration.options = {
             slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false,
-            delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30
+            delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30,
+            tortoiseMode: tortoiseCheckbox ? tortoiseCheckbox.checked : false,
+            tortoiseDelaySeconds: tortoiseDelay ? parseInt(tortoiseDelay.value) : 120,
+            autoPauseEnabled: autoPauseEnabled ? autoPauseEnabled.checked : true
         };
         
         // Sauvegarder dans localStorage
@@ -310,7 +470,10 @@ document.addEventListener('DOMContentLoaded', function() {
             },
             options: {
                 slowMode: slowModeCheckbox ? slowModeCheckbox.checked : false,
-                delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30
+                delaySeconds: slowModeDelay ? parseInt(slowModeDelay.value) : 30,
+                tortoiseMode: tortoiseCheckbox ? tortoiseCheckbox.checked : false,
+                tortoiseDelaySeconds: tortoiseDelay ? parseInt(tortoiseDelay.value) : 120,
+                autoPauseEnabled: autoPauseEnabled ? autoPauseEnabled.checked : true
             }
         };
         
@@ -322,29 +485,133 @@ document.addEventListener('DOMContentLoaded', function() {
      * Augmente le délai en cas de détection de rate limit
      */
     function increaseAdaptiveDelay() {
-        if (adaptiveDelayIncreases < 3 && slowModeDelay && delayValue) {
-            const currentDelay = parseInt(slowModeDelay.value);
-            const newDelay = Math.min(60, currentDelay + 5); // Augmenter de 5 secondes jusqu'à 60 max
-            
-            slowModeDelay.value = newDelay;
-            delayValue.textContent = newDelay;
-            
-            // Mettre à jour les options de migration
-            migration.options.delaySeconds = newDelay;
-            
-            // Sauvegarder dans localStorage
-            if (localStorage.getItem('favmastokey_migration')) {
-                const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
-                savedMigration.options.delaySeconds = newDelay;
-                localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+        if (adaptiveDelayIncreases < 3) {
+            if (tortoiseCheckbox && tortoiseCheckbox.checked && tortoiseDelay && tortoiseDelayValue) {
+                // Augmenter le délai du mode tortue
+                const currentDelay = parseInt(tortoiseDelay.value);
+                const newDelay = Math.min(300, currentDelay + 30); // Augmenter de 30 secondes jusqu'à 5 min max
+                
+                tortoiseDelay.value = newDelay;
+                tortoiseDelayValue.textContent = newDelay;
+                
+                // Mettre à jour les options de migration
+                migration.options.tortoiseDelaySeconds = newDelay;
+                
+                // Sauvegarder dans localStorage
+                if (localStorage.getItem('favmastokey_migration')) {
+                    const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
+                    savedMigration.options.tortoiseDelaySeconds = newDelay;
+                    localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+                }
+                
+                adaptiveDelayIncreases++;
+                
+                addLogEntry(`Délai du mode tortue automatiquement augmenté à ${newDelay} secondes pour éviter les limitations d'API.`, 'warning');
+                return true;
+            } else if (slowModeCheckbox && slowModeCheckbox.checked && slowModeDelay && delayValue) {
+                // Augmenter le délai du mode lent
+                const currentDelay = parseInt(slowModeDelay.value);
+                const newDelay = Math.min(300, currentDelay + 30); // Augmenter de 30 secondes jusqu'à 5 min max
+                
+                slowModeDelay.value = newDelay;
+                delayValue.textContent = newDelay;
+                
+                // Mettre à jour les options de migration
+                migration.options.delaySeconds = newDelay;
+                
+                // Sauvegarder dans localStorage
+                if (localStorage.getItem('favmastokey_migration')) {
+                    const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
+                    savedMigration.options.delaySeconds = newDelay;
+                    localStorage.setItem('favmastokey_migration', JSON.stringify(savedMigration));
+                }
+                
+                adaptiveDelayIncreases++;
+                
+                addLogEntry(`Délai du mode lent automatiquement augmenté à ${newDelay} secondes pour éviter les limitations d'API.`, 'warning');
+                return true;
             }
-            
-            adaptiveDelayIncreases++;
-            
-            addLogEntry(`Délai automatiquement augmenté à ${newDelay} secondes pour éviter les limitations d'API.`, 'warning');
-            return true;
         }
         return false;
+    }
+    
+    /**
+     * Déclenche une pause automatique due aux limites d'API
+     */
+    function triggerRateLimitPause() {
+        if (rateLimitPauseActive) return; // Éviter les pauses multiples
+        
+        // Vérifier si la pause automatique est activée
+        if (autoPauseEnabled && !autoPauseEnabled.checked) {
+            addLogEntry("Pause automatique désactivée. Considérez activer cette option ou augmenter le délai.", 'warning');
+            return;
+        }
+        
+        rateLimitPauseActive = true;
+        isPaused = true;
+        
+        // Durée de pause en minutes (15 minutes)
+        const pauseDurationMinutes = 15;
+        const pauseDurationMs = pauseDurationMinutes * 60 * 1000;
+        
+        addLogEntry(`Trop de limitations d'API détectées! Pause automatique de ${pauseDurationMinutes} minutes pour permettre la réinitialisation des limites.`, 'error');
+        
+        if (pauseMigration) {
+            pauseMigration.textContent = 'Reprise automatique en attente...';
+            pauseMigration.disabled = true;
+        }
+        
+        // Mise à jour du statut
+        updateMigrationData('auto_paused');
+        
+        // Programmer la reprise automatique
+        autoRestartTimer = setTimeout(() => {
+            if (isProcessing && isPaused) {
+                isPaused = false;
+                rateLimitPauseActive = false;
+                
+                if (pauseMigration) {
+                    pauseMigration.textContent = 'Pause';
+                    pauseMigration.disabled = false;
+                }
+                
+                addLogEntry(`Reprise automatique après pause de ${pauseDurationMinutes} minutes.`, 'info');
+                updateMigrationData('in_progress');
+                
+                // Redémarrer avec un délai réduit pour tester si les limites sont réinitialisées
+                if (tortoiseCheckbox && tortoiseCheckbox.checked && tortoiseDelay && tortoiseDelayValue) {
+                    const currentDelay = parseInt(tortoiseDelay.value);
+                    // Réduire le délai mais pas en dessous de 60 secondes
+                    const newDelay = Math.max(60, currentDelay - 60);
+                    tortoiseDelay.value = newDelay;
+                    tortoiseDelayValue.textContent = newDelay;
+                    migration.options.tortoiseDelaySeconds = newDelay;
+                } else if (slowModeCheckbox && slowModeCheckbox.checked && slowModeDelay && delayValue) {
+                    const currentDelay = parseInt(slowModeDelay.value);
+                    // Réduire le délai mais pas en dessous de 30 secondes
+                    const newDelay = Math.max(30, currentDelay - 10);
+                    slowModeDelay.value = newDelay;
+                    delayValue.textContent = newDelay;
+                    migration.options.delaySeconds = newDelay;
+                }
+                
+                processBatch();
+            }
+        }, pauseDurationMs);
+        
+        // Afficher un compte à rebours
+        let remainingMinutes = pauseDurationMinutes;
+        const countdownInterval = setInterval(() => {
+            remainingMinutes--;
+            if (remainingMinutes <= 0) {
+                clearInterval(countdownInterval);
+                return;
+            }
+            
+            if (pauseMigration) {
+                pauseMigration.textContent = `Reprise dans ${remainingMinutes}m...`;
+            }
+        }, 60000); // Mise à jour toutes les minutes
     }
     
     // Gérer le processus de migration
@@ -363,7 +630,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const savedMigration = JSON.parse(localStorage.getItem('favmastokey_migration'));
                 
                 // Si la migration était en cours ou en pause, proposer de la reprendre
-                if (savedMigration.status === 'in_progress' || savedMigration.status === 'paused') {
+                if (savedMigration.status === 'in_progress' || savedMigration.status === 'paused' || savedMigration.status === 'auto_paused') {
                     const resumeConfirm = confirm(`Une migration précédente a été trouvée (${savedMigration.progress.percentage.toFixed(1)}% terminée). Voulez-vous la reprendre?`);
                     
                     if (resumeConfirm) {
@@ -407,6 +674,38 @@ document.addEventListener('DOMContentLoaded', function() {
                                 slowModeDelay.value = migration.options.delaySeconds;
                                 delayValue.textContent = migration.options.delaySeconds;
                             }
+                            
+                            // Restaurer l'état du mode tortue
+                            if (migration.options.tortoiseMode !== undefined && tortoiseCheckbox) {
+                                tortoiseCheckbox.checked = migration.options.tortoiseMode;
+                                console.log('État du mode tortue restauré:', migration.options.tortoiseMode);
+                                
+                                // Mettre à jour l'affichage de l'avertissement
+                                if (tortoiseWarning) {
+                                    if (migration.options.tortoiseMode) {
+                                        tortoiseWarning.classList.remove('d-none');
+                                        if (tortoiseOptions) {
+                                            tortoiseOptions.classList.remove('d-none');
+                                        }
+                                    } else {
+                                        tortoiseWarning.classList.add('d-none');
+                                        if (tortoiseOptions) {
+                                            tortoiseOptions.classList.add('d-none');
+                                        }
+                                    }
+                                }
+                            }
+                            
+                            // Restaurer la valeur du délai tortue
+                            if (migration.options.tortoiseDelaySeconds && tortoiseDelay && tortoiseDelayValue) {
+                                tortoiseDelay.value = migration.options.tortoiseDelaySeconds;
+                                tortoiseDelayValue.textContent = migration.options.tortoiseDelaySeconds;
+                            }
+                            
+                            // Restaurer l'état de pause automatique
+                            if (migration.options.autoPauseEnabled !== undefined && autoPauseEnabled) {
+                                autoPauseEnabled.checked = migration.options.autoPauseEnabled;
+                            }
                         }
                         
                         // Afficher un résumé
@@ -432,8 +731,18 @@ document.addEventListener('DOMContentLoaded', function() {
             // Démarrer la migration
             isProcessing = true;
             isPaused = false;
+            rateLimitPauseActive = false;
+            
+            // Annuler le timer de reprise automatique si en cours
+            if (autoRestartTimer) {
+                clearTimeout(autoRestartTimer);
+                autoRestartTimer = null;
+            }
+            
             startMigration.classList.add('d-none');
             pauseMigration.classList.remove('d-none');
+            pauseMigration.textContent = 'Pause';
+            pauseMigration.disabled = false;
             
             // Initialiser le temps de démarrage si c'est une nouvelle migration
             if (migration.status === 'not_started' || migration.startTime === null) {
@@ -443,10 +752,41 @@ document.addEventListener('DOMContentLoaded', function() {
             // Mettre à jour le statut de la migration
             updateMigrationData('in_progress');
             
+            // Mettre à jour les options en fonction des dernières valeurs des cases à cocher
+            let isTortoiseMode = tortoiseCheckbox && tortoiseCheckbox.checked;
+            let isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
+            
+            // S'assurer que les deux modes ne sont pas activés en même temps
+            if (isTortoiseMode && isSlowMode) {
+                console.log("CONFLIT DE MODES: les deux modes sont activés, désactivation du mode lent");
+                if (slowModeCheckbox) {
+                    slowModeCheckbox.checked = false;
+                    isSlowMode = false;
+                    if (slowModeWarning) {
+                        slowModeWarning.classList.add('d-none');
+                    }
+                    if (slowModeOptions) {
+                        slowModeOptions.classList.add('d-none');
+                    }
+                }
+            }
+            
             // Ajouter une entrée pour le mode utilisé
-            const isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
-            const delaySeconds = slowModeDelay ? parseInt(slowModeDelay.value) : 30;
-            const modeName = isSlowMode ? `Mode ultra-lent activé (${delaySeconds}s de délai)` : 'Mode normal';
+            let modeName = 'Mode normal';
+            let delayValue = 3;
+            
+            if (isTortoiseMode) {
+                delayValue = tortoiseDelay ? parseInt(tortoiseDelay.value) : 120;
+                modeName = `Mode tortue activé (${delayValue}s de délai)`;
+                console.log('Mode tortue détecté pour la migration');
+            } else if (isSlowMode) {
+                delayValue = slowModeDelay ? parseInt(slowModeDelay.value) : 30;
+                modeName = `Mode ultra-lent activé (${delayValue}s de délai)`;
+                console.log('Mode lent détecté pour la migration');
+            } else {
+                console.log('Mode normal détecté pour la migration');
+            }
+            
             addLogEntry(`Démarrage de la migration... (${modeName})`, 'info');
             
             // Lancer le processus de migration
@@ -457,7 +797,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Gérer la pause de la migration
     if (pauseMigration) {
         pauseMigration.addEventListener('click', function() {
-            if (!isProcessing) return;
+            if (!isProcessing || pauseMigration.disabled) return;
             
             isPaused = !isPaused;
             
@@ -495,12 +835,21 @@ document.addEventListener('DOMContentLoaded', function() {
             if (confirmCancel) {
                 isProcessing = false;
                 isPaused = false;
+                rateLimitPauseActive = false;
+                
+                // Annuler le timer de reprise automatique si en cours
+                if (autoRestartTimer) {
+                    clearTimeout(autoRestartTimer);
+                    autoRestartTimer = null;
+                }
+                
                 addLogEntry('Migration annulée.', 'error');
                 
                 // Réinitialiser l'interface
                 startMigration.classList.remove('d-none');
                 pauseMigration.classList.add('d-none');
                 pauseMigration.textContent = 'Pause';
+                pauseMigration.disabled = false;
                 currentProgress.classList.remove('active');
                 
                 // Réinitialiser les données de migration
@@ -540,9 +889,19 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         
-        // Nombre d'éléments à traiter dans ce lot (toujours 1 en mode ultra-lent)
-        const isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
-        const batchSize = isSlowMode ? 1 : 2; // Toujours un seul élément à la fois en mode ultra-lent
+        // Vérification des modes et débogage
+        let isTortoiseMode = tortoiseCheckbox && tortoiseCheckbox.checked;
+        let isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
+        
+        console.log('État des modes avant traitement du lot:', { 
+            isTortoiseMode, 
+            isSlowMode,
+            tortoiseCheckboxExists: !!tortoiseCheckbox,
+            tortoiseCheckboxState: tortoiseCheckbox ? tortoiseCheckbox.checked : 'N/A'
+        });
+        
+        // Nombre d'éléments à traiter dans ce lot
+        const batchSize = (isTortoiseMode || isSlowMode) ? 1 : 2; // Toujours un seul élément en mode lent ou tortue
         const endIndex = Math.min(currentIndex + batchSize, totalItems);
         
         // Préparer les éléments du lot
@@ -561,7 +920,22 @@ document.addEventListener('DOMContentLoaded', function() {
         
         // Fonction pour envoyer la requête avec retry automatique
         function sendRequest() {
-            const delaySeconds = migration.options.delaySeconds || 30;
+            // Déterminer le délai à utiliser - Assurez-vous que les valeurs sont à jour
+            isTortoiseMode = tortoiseCheckbox && tortoiseCheckbox.checked;
+            isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
+            
+            let delaySeconds = 3;
+            if (isTortoiseMode && tortoiseDelay) {
+                delaySeconds = parseInt(tortoiseDelay.value);
+            } else if (isSlowMode && slowModeDelay) {
+                delaySeconds = parseInt(slowModeDelay.value);
+            }
+            
+            console.log('Envoi de la requête avec paramètres:', {
+                tortoiseMode: isTortoiseMode,
+                slowMode: isSlowMode,
+                delaySeconds: delaySeconds
+            });
             
             fetch('process.php', {
                 method: 'POST',
@@ -573,6 +947,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     currentIndex: currentIndex,
                     totalItems: totalItems,
                     slowMode: isSlowMode,
+                    tortoiseMode: isTortoiseMode,
                     delaySeconds: delaySeconds
                 }),
                 // Augmenter le timeout pour éviter les erreurs de limite de temps
@@ -636,32 +1011,74 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (hasRateLimitError) {
                         consecutiveRateLimitErrors++;
                         
-                        if (consecutiveRateLimitErrors >= 2) {
+                        if (consecutiveRateLimitErrors >= 3) {
+                            // Trop d'erreurs consécutives, déclencher une pause longue
+                            triggerRateLimitPause();
+                            return;
+                        } else if (consecutiveRateLimitErrors >= 2) {
                             // Si 2 erreurs consécutives, augmenter le délai automatiquement
-                            if (!isSlowMode && slowModeCheckbox) {
+                            if (!isTortoiseMode && !isSlowMode) {
+                                // Recommander le mode lent
                                 addLogEntry("Activation automatique du mode ultra-lent suite à des limitations d'API répétées", "warning");
-                                slowModeCheckbox.checked = true;
-                                
-                                // Mettre à jour l'affichage
-                                if (slowModeWarning) {
-                                    slowModeWarning.classList.remove('d-none');
+                                if (slowModeCheckbox) {
+                                    slowModeCheckbox.checked = true;
+                                    
+                                    // Mettre à jour l'affichage
+                                    if (slowModeWarning) {
+                                        slowModeWarning.classList.remove('d-none');
+                                    }
+                                    if (slowModeOptions) {
+                                        slowModeOptions.classList.remove('d-none');
+                                    }
+                                    
+                                    // Mettre à jour les options de migration
+                                    migration.options.slowMode = true;
+                                    isSlowMode = true;
+                                    
+                                    // Sauvegarder dans localStorage
+                                    updateMigrationData('in_progress', data.progress);
                                 }
-                                if (slowModeOptions) {
-                                    slowModeOptions.classList.remove('d-none');
+                            } else if (isSlowMode && !isTortoiseMode) {
+                                // Recommander le mode tortue
+                                addLogEntry("Activation automatique du mode tortue suite à des limitations d'API répétées en mode lent", "warning");
+                                if (tortoiseCheckbox) {
+                                    tortoiseCheckbox.checked = true;
+                                    
+                                    // Désactiver le mode lent
+                                    if (slowModeCheckbox) {
+                                        slowModeCheckbox.checked = false;
+                                        if (slowModeWarning) {
+                                            slowModeWarning.classList.add('d-none');
+                                        }
+                                        if (slowModeOptions) {
+                                            slowModeOptions.classList.add('d-none');
+                                        }
+                                    }
+                                    
+                                    // Mettre à jour l'affichage
+                                    if (tortoiseWarning) {
+                                        tortoiseWarning.classList.remove('d-none');
+                                    }
+                                    if (tortoiseOptions) {
+                                        tortoiseOptions.classList.remove('d-none');
+                                    }
+                                    
+                                    // Mettre à jour les options de migration
+                                    migration.options.slowMode = false;
+                                    migration.options.tortoiseMode = true;
+                                    isSlowMode = false;
+                                    isTortoiseMode = true;
+                                    
+                                    // Sauvegarder dans localStorage
+                                    updateMigrationData('in_progress', data.progress);
                                 }
-                                
-                                // Mettre à jour les options de migration
-                                migration.options.slowMode = true;
-                                
-                                // Sauvegarder dans localStorage
-                                updateMigrationData('in_progress', data.progress);
-                            } else if (isSlowMode) {
+                            } else if (isTortoiseMode) {
                                 // Augmenter le délai si possible
                                 increaseAdaptiveDelay();
                             }
                             
                             // Attendre plus longtemps avant la prochaine requête
-                            const extraDelayInSec = 10;
+                            const extraDelayInSec = 30;
                             addLogEntry(`Ajout d'un délai supplémentaire de ${extraDelayInSec} secondes pour éviter les limitations d'API`, 'info');
                             
                             // Traiter le lot suivant après un délai plus long
@@ -673,13 +1090,40 @@ document.addEventListener('DOMContentLoaded', function() {
                         consecutiveRateLimitErrors = Math.max(0, consecutiveRateLimitErrors - 1);
                     }
                     
-                    // Si le serveur suggère d'utiliser le mode lent
-                    if (data.suggestions && data.suggestions.use_slow_mode && !isSlowMode && slowModeCheckbox) {
-                        addLogEntry("L'API semble limiter les requêtes. Il est recommandé d'activer le 'Mode ultra-lent'.", 'warning');
+                    // Si le serveur suggère d'utiliser un mode plus lent
+                    if (data.suggestions) {
+                        if (data.suggestions.use_tortoise_mode && !isTortoiseMode) {
+                            addLogEntry("L'API semble limiter les requêtes. Il est recommandé d'activer le 'Mode tortue'.", 'warning');
+                        } else if (data.suggestions.use_slow_mode && !isSlowMode && !isTortoiseMode) {
+                            addLogEntry("L'API semble limiter les requêtes. Il est recommandé d'activer le 'Mode ultra-lent'.", 'warning');
+                        } else if (data.suggestions.increase_delay) {
+                            if (isTortoiseMode) {
+                                addLogEntry("Considérez augmenter le délai du mode tortue pour réduire les limitations d'API.", 'warning');
+                            } else if (isSlowMode) {
+                                addLogEntry("Considérez augmenter le délai du mode ultra-lent pour réduire les limitations d'API.", 'warning');
+                            }
+                        }
                     }
                     
                     // Traiter le lot suivant après un délai adapté au mode
-                    const nextBatchDelay = isSlowMode ? (delaySeconds * 1000) : 3000; // Utiliser le délai personnalisé en mode lent
+                    let nextBatchDelay = 3000; // Délai par défaut
+                    
+                    // Mettre à jour les états des modes
+                    isTortoiseMode = tortoiseCheckbox && tortoiseCheckbox.checked;
+                    isSlowMode = slowModeCheckbox && slowModeCheckbox.checked;
+                    
+                    if (isTortoiseMode) {
+                        // Utiliser le délai du mode tortue
+                        nextBatchDelay = delaySeconds * 1000;
+                        console.log('Utilisation du délai tortue:', nextBatchDelay);
+                    } else if (isSlowMode) {
+                        // Utiliser le délai du mode ultra-lent
+                        nextBatchDelay = delaySeconds * 1000;
+                        console.log('Utilisation du délai lent:', nextBatchDelay);
+                    } else {
+                        console.log('Utilisation du délai normal:', nextBatchDelay);
+                    }
+                    
                     setTimeout(processBatch, nextBatchDelay);
                 } else {
                     // Gérer l'erreur

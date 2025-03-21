@@ -64,18 +64,35 @@ try {
         exit;
     }
 
+    $receivedParams = [
+        'tortoiseMode' => isset($input['tortoiseMode']) ? $input['tortoiseMode'] : 'non défini',
+        'slowMode' => isset($input['slowMode']) ? $input['slowMode'] : 'non défini',
+        'delaySeconds' => isset($input['delaySeconds']) ? $input['delaySeconds'] : 'non défini'
+    ];
+    error_log("Paramètres reçus dans process.php: " . json_encode($receivedParams));
+
     // Récupérer le lot à traiter
     $batch = $input['batch'];
     $currentIndex = isset($input['currentIndex']) ? (int)$input['currentIndex'] : 0;
     $totalItems = isset($input['totalItems']) ? (int)$input['totalItems'] : count($batch);
     $slowMode = isset($input['slowMode']) ? (bool)$input['slowMode'] : false;
+    $tortoiseMode = isset($input['tortoiseMode']) ? (bool)$input['tortoiseMode'] : false;
     $delaySeconds = isset($input['delaySeconds']) ? (int)$input['delaySeconds'] : 30;
 
+    error_log("Paramètres après conversion: slowMode=" . ($slowMode ? 'true' : 'false') . 
+    ", tortoiseMode=" . ($tortoiseMode ? 'true' : 'false') . 
+    ", delaySeconds=" . $delaySeconds);
+
     // Ajuster le délai entre les requêtes selon le mode et la valeur personnalisée
-    if ($slowMode) {
-        $delayMs = $delaySeconds * 1000; // Convertir en millisecondes
+    if ($tortoiseMode) {
+        $delayMs = $delaySeconds * 1000; // Convertir en millisecondes (délai tortue - 60-300 secondes)
+        error_log("Utilisation du mode tortue avec délai: " . $delayMs . "ms");
+    } else if ($slowMode) {
+        $delayMs = $delaySeconds * 1000; // Convertir en millisecondes (délai lent - 10-60 secondes)
+        error_log("Utilisation du mode lent avec délai: " . $delayMs . "ms");
     } else {
-        $delayMs = $config['delay_between_requests'];
+        $delayMs = $config['delay_between_requests']; // Délai normal (3000ms par défaut)
+        error_log("Utilisation du mode normal avec délai: " . $delayMs . "ms");
     }
 
     // Résultats du traitement
@@ -108,55 +125,77 @@ try {
             if (isset($searchResult['data']['id']) && !empty($searchResult['data']['id'])) {
                 $noteId = $searchResult['data']['id'];
                 
-                // Tenter d'ajouter la note aux favoris
-                $favoriteResult = add_to_favorites($misskey_instance, $noteId, $token);
+                // Vérifier d'abord si la note est déjà favorite pour économiser une requête API
+                $favoriteCheckResult = check_if_favorited($misskey_instance, $noteId, $token);
                 
-                if ($favoriteResult['success']) {
+                if ($favoriteCheckResult['success'] && $favoriteCheckResult['is_favorited']) {
+                    // La note est déjà dans les favoris
                     $results[] = [
-                        'status' => 'success',
-                        'message' => "Ajouté aux favoris: $url"
+                        'status' => 'info',
+                        'message' => "Déjà dans vos favoris: $url",
+                        'error_type' => 'already_favorited'
                     ];
                 } else {
-                    // Vérifier si c'est une erreur de "déjà ajouté aux favoris"
-                    $errorMessage = isset($favoriteResult['data']['error']['message']) 
-                        ? $favoriteResult['data']['error']['message'] 
-                        : (isset($favoriteResult['message']) ? $favoriteResult['message'] : 'Erreur inconnue');
+                    // La note n'est pas encore dans les favoris ou la vérification a échoué
+                    // Dans le cas d'échec, nous essayons quand même d'ajouter la note
+                    $favoriteResult = add_to_favorites($misskey_instance, $noteId, $token);
                     
-                    // Extraire le code d'erreur si disponible
-                    $errorCode = isset($favoriteResult['data']['error']['code']) 
-                        ? $favoriteResult['data']['error']['code'] 
-                        : '';
-                    
-                    // Déterminer le type d'erreur
-                    $errorType = 'api_error';
-                    if (strpos($errorMessage, 'already') !== false) {
-                        $errorType = 'already_favorited';
-                    } elseif (strpos($errorMessage, 'rate limit') !== false || strpos($errorMessage, 'limit exceeded') !== false || $errorCode == 'RATE_LIMIT_EXCEEDED') {
-                        $errorType = 'rate_limit';
-                    } elseif (strpos($errorMessage, 'permission') !== false || $errorCode == 'NO_PERMISSION') {
-                        $errorType = 'permission_denied';
-                    }
-                    
-                    if ($errorType === 'already_favorited') {
+                    if ($favoriteResult['success']) {
                         $results[] = [
-                            'status' => 'info',
-                            'message' => "Déjà dans vos favoris: $url",
-                            'error_type' => $errorType
-                        ];
-                    } else if ($errorType === 'rate_limit') {
-                        $results[] = [
-                            'status' => 'warning',
-                            'message' => "Limite d'API atteinte pour: $url. " . ($slowMode ? "Essayez d'augmenter le délai." : "Activez le mode ultra-lent."),
-                            'error_type' => $errorType,
-                            'details' => $errorMessage
+                            'status' => 'success',
+                            'message' => "Ajouté aux favoris: $url"
                         ];
                     } else {
-                        $results[] = [
-                            'status' => 'error',
-                            'message' => "Erreur lors de l'ajout aux favoris: $errorMessage",
-                            'error_type' => $errorType,
-                            'details' => $errorCode ? "Code: $errorCode" : ""
-                        ];
+                        // Vérifier si c'est une erreur de "déjà ajouté aux favoris"
+                        $errorMessage = isset($favoriteResult['data']['error']['message']) 
+                            ? $favoriteResult['data']['error']['message'] 
+                            : (isset($favoriteResult['message']) ? $favoriteResult['message'] : 'Erreur inconnue');
+                        
+                        // Extraire le code d'erreur si disponible
+                        $errorCode = isset($favoriteResult['data']['error']['code']) 
+                            ? $favoriteResult['data']['error']['code'] 
+                            : '';
+                        
+                        // Déterminer le type d'erreur
+                        $errorType = 'api_error';
+                        if (strpos($errorMessage, 'already') !== false) {
+                            $errorType = 'already_favorited';
+                        } elseif (strpos($errorMessage, 'rate limit') !== false || strpos($errorMessage, 'limit exceeded') !== false || $errorCode == 'RATE_LIMIT_EXCEEDED') {
+                            $errorType = 'rate_limit';
+                        } elseif (strpos($errorMessage, 'permission') !== false || $errorCode == 'NO_PERMISSION') {
+                            $errorType = 'permission_denied';
+                        }
+                        
+                        if ($errorType === 'already_favorited') {
+                            $results[] = [
+                                'status' => 'info',
+                                'message' => "Déjà dans vos favoris: $url",
+                                'error_type' => $errorType
+                            ];
+                        } else if ($errorType === 'rate_limit') {
+                            $message = "Limite d'API atteinte pour: $url. ";
+                            if ($tortoiseMode) {
+                                $message .= "Essayez d'augmenter le délai ou attendez quelques minutes.";
+                            } else if ($slowMode) {
+                                $message .= "Activez le mode tortue.";
+                            } else {
+                                $message .= "Activez le mode ultra-lent ou le mode tortue.";
+                            }
+                            
+                            $results[] = [
+                                'status' => 'warning',
+                                'message' => $message,
+                                'error_type' => $errorType,
+                                'details' => $errorMessage
+                            ];
+                        } else {
+                            $results[] = [
+                                'status' => 'error',
+                                'message' => "Erreur lors de l'ajout aux favoris: $errorMessage",
+                                'error_type' => $errorType,
+                                'details' => $errorCode ? "Code: $errorCode" : ""
+                            ];
+                        }
                     }
                 }
             } else {
@@ -184,9 +223,13 @@ try {
                 (isset($searchResult['data']['error']) && 
                  (isset($searchResult['data']['error']['code']) && $searchResult['data']['error']['code'] == 'RATE_LIMIT_EXCEEDED'))) {
                 $errorType = 'rate_limit';
-                $errorMessage = $slowMode 
-                    ? "Limite d'API atteinte malgré le mode ultra-lent. Essayez d'augmenter le délai ou attendez quelques minutes." 
-                    : "Limite d'API atteinte. Activez le mode ultra-lent ou attendez quelques minutes.";
+                if ($tortoiseMode) {
+                    $errorMessage = "Limite d'API atteinte malgré le mode tortue. Essayez d'augmenter le délai ou attendez quelques minutes.";
+                } else if ($slowMode) {
+                    $errorMessage = "Limite d'API atteinte. Activez le mode tortue ou attendez quelques minutes.";
+                } else {
+                    $errorMessage = "Limite d'API atteinte. Activez le mode ultra-lent ou le mode tortue.";
+                }
             } elseif ($httpCode >= 500) {
                 $errorType = 'server_error';
                 $errorMessage = "L'instance Misskey rencontre des problèmes. Statut HTTP: $httpCode";
@@ -215,7 +258,7 @@ try {
         usleep($delayMs * 1000);
     }
 
-    // Si au moins une erreur de rate limit a été détectée, suggérer le mode lent
+    // Si au moins une erreur de rate limit a été détectée, suggérer le mode approprié
     $hasRateLimitErrors = false;
     foreach ($results as $result) {
         if (isset($result['error_type']) && $result['error_type'] === 'rate_limit') {
@@ -223,6 +266,13 @@ try {
             break;
         }
     }
+
+    // Déterminer les suggestions à faire à l'utilisateur
+    $suggestions = [
+        'use_slow_mode' => $hasRateLimitErrors && !$slowMode && !$tortoiseMode,
+        'use_tortoise_mode' => $hasRateLimitErrors && $slowMode && !$tortoiseMode,
+        'increase_delay' => $hasRateLimitErrors && ($slowMode || $tortoiseMode) && $delaySeconds < ($tortoiseMode ? 300 : 60)
+    ];
 
     // Renvoyer les résultats
     echo json_encode([
@@ -233,12 +283,10 @@ try {
             'total' => $totalItems,
             'percentage' => round((($currentIndex + count($batch)) / $totalItems) * 100, 2)
         ],
-        'suggestions' => [
-            'use_slow_mode' => $hasRateLimitErrors && !$slowMode,
-            'increase_delay' => $hasRateLimitErrors && $slowMode && $delaySeconds < 60
-        ],
+        'suggestions' => $suggestions,
         'config' => [
             'slow_mode' => $slowMode,
+            'tortoise_mode' => $tortoiseMode,
             'delay_seconds' => $delaySeconds
         ]
     ]);
