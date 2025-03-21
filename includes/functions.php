@@ -225,49 +225,127 @@ function validate_misskey_token($instance, $token) {
  * @return array Résultat de la recherche
  */
 function search_federated_note($instance, $url, $token) {
+    // Nettoyer l'URL (enlever les éventuels paramètres)
+    $cleanUrl = strtok($url, '?');
+    
+    // Journal de débogage
+    error_log("Recherche fédérée pour: " . $cleanUrl);
+    
     // Méthode principale: Utiliser ap/show qui fonctionne avec la plupart des instances
     $endpoint = '/api/ap/show';
     $data = [
-        'uri' => $url
+        'uri' => $cleanUrl
     ];
     
     // Effectuer la requête
     $result = misskey_api_request($instance, $endpoint, $data, $token);
     
-    // Si la méthode principale a réussi, retourner le résultat
-    if ($result['success'] && isset($result['data']) && !empty($result['data'])) {
-        return $result;
+    // Journal pour le format de la réponse
+    if ($result['success'] && isset($result['data'])) {
+        error_log("Format de réponse ap/show: " . json_encode(array_keys($result['data'])));
     }
     
-    // Méthode de secours 1: Essayer search-by-url (ancienne méthode)
-    $fallback_result = misskey_api_request($instance, '/api/notes/search-by-url', ['url' => $url], $token);
-    
-    if ($fallback_result['success'] && isset($fallback_result['data']) && !empty($fallback_result['data'])) {
-        return $fallback_result;
-    }
-    
-    // Méthode de secours 2: Extraction et recherche par ID distant
-    $urlParts = parse_url($url);
-    $pathParts = isset($urlParts['path']) ? explode('/', trim($urlParts['path'], '/')) : [];
-    
-    if (count($pathParts) >= 4 && $pathParts[count($pathParts) - 2] === 'statuses') {
-        $statusId = end($pathParts);
-        $username = $pathParts[count($pathParts) - 3];
-        $acctDomain = isset($urlParts['host']) ? $urlParts['host'] : '';
+    // Si la méthode principale a réussi et renvoie un ID, retourner le résultat
+    if ($result['success'] && isset($result['data'])) {
+        // Vérifier si l'ID existe directement
+        if (isset($result['data']['id'])) {
+            return $result;
+        }
         
-        if ($statusId && $username && $acctDomain) {
-            $remoteId = "https://{$acctDomain}/users/{$username}/statuses/{$statusId}";
+        // Certaines instances peuvent avoir l'ID dans 'note'
+        if (isset($result['data']['note']) && isset($result['data']['note']['id'])) {
+            // Remonter l'ID au niveau principal
+            $result['data']['id'] = $result['data']['note']['id'];
+            return $result;
+        }
+        
+        // Pour les instances plus récentes qui utilisent un format différent
+        if (!empty($result['data'])) {
+            // Rechercher un champ qui pourrait contenir l'ID
+            foreach (['id', 'noteId', 'objectId', 'originalId'] as $possibleIdField) {
+                if (isset($result['data'][$possibleIdField])) {
+                    $result['data']['id'] = $result['data'][$possibleIdField];
+                    return $result;
+                }
+            }
             
-            $remote_result = misskey_api_request($instance, '/api/notes/show', ['uri' => $remoteId], $token);
-            
-            if ($remote_result['success'] && isset($remote_result['data']) && !empty($remote_result['data'])) {
-                return $remote_result;
+            // Si toujours pas d'ID, examiner la structure pour le trouver
+            foreach ($result['data'] as $key => $value) {
+                if (is_array($value) && isset($value['id'])) {
+                    $result['data']['id'] = $value['id'];
+                    return $result;
+                }
             }
         }
     }
     
-    // Si aucune méthode n'a fonctionné, retourner le résultat de la méthode principale
-    return $result;
+    // Méthode de secours 1: Essayer notes/search-by-url (parfois utilisé dans les anciennes versions)
+    $fallback_result = misskey_api_request($instance, '/api/notes/search-by-url', ['url' => $cleanUrl], $token);
+    
+    if ($fallback_result['success'] && isset($fallback_result['data'])) {
+        error_log("Format de réponse search-by-url: " . json_encode(array_keys($fallback_result['data'])));
+        
+        // Vérifier si nous avons un résultat avec un ID
+        if (isset($fallback_result['data']['id'])) {
+            return $fallback_result;
+        }
+        
+        // Si le résultat est un tableau (certaines instances renvoient un tableau)
+        if (is_array($fallback_result['data']) && !isset($fallback_result['data']['id'])) {
+            // Chercher le premier élément avec un ID
+            foreach ($fallback_result['data'] as $item) {
+                if (is_array($item) && isset($item['id'])) {
+                    $fallback_result['data'] = $item; // Utiliser cet élément comme résultat
+                    return $fallback_result;
+                }
+            }
+        }
+    }
+    
+    // Méthode de secours 2: Extraction et recherche par ID distant
+    $urlParts = parse_url($cleanUrl);
+    if (isset($urlParts['path'])) {
+        $pathParts = explode('/', trim($urlParts['path'], '/'));
+        
+        if (count($pathParts) >= 4 && $pathParts[count($pathParts) - 2] === 'statuses') {
+            $statusId = end($pathParts);
+            $username = $pathParts[count($pathParts) - 3];
+            $acctDomain = isset($urlParts['host']) ? $urlParts['host'] : '';
+            
+            if ($statusId && $username && $acctDomain) {
+                $remoteId = "https://{$acctDomain}/users/{$username}/statuses/{$statusId}";
+                
+                // Essayer d'abord avec /api/notes/show
+                $remote_result = misskey_api_request($instance, '/api/notes/show', ['uri' => $remoteId], $token);
+                
+                if ($remote_result['success'] && isset($remote_result['data']['id'])) {
+                    return $remote_result;
+                }
+                
+                // Dernier recours: essayer renotes/search
+                $renote_result = misskey_api_request($instance, '/api/notes/search', [
+                    'query' => "@{$username}@{$acctDomain} {$statusId}",
+                    'limit' => 10
+                ], $token);
+                
+                if ($renote_result['success'] && !empty($renote_result['data'])) {
+                    // Parcourir les résultats pour trouver une correspondance
+                    foreach ($renote_result['data'] as $note) {
+                        if (isset($note['id'])) {
+                            $renote_result['data'] = $note;
+                            return $renote_result;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    // Si aucune méthode n'a fonctionné, retourner une erreur
+    return [
+        'success' => false,
+        'message' => "Impossible de trouver la publication sur le réseau fédéré après plusieurs tentatives"
+    ];
 }
 
 /**

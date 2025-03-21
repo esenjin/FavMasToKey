@@ -366,7 +366,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         
         // Nombre d'éléments à traiter dans ce lot
-        const batchSize = 5;
+        const batchSize = 2; // Réduit de 5 à 2 pour limiter les risques de timeout
         const endIndex = Math.min(currentIndex + batchSize, totalItems);
         
         // Préparer les éléments du lot
@@ -376,73 +376,112 @@ document.addEventListener('DOMContentLoaded', function() {
         currentProgress.classList.add('active');
         updateProgress();
         
-        // Simuler le traitement (à remplacer par l'appel API réel)
+        // Ajouter une entrée dans le journal
         addLogEntry(`Traitement du lot ${currentIndex + 1} à ${endIndex}...`, 'info');
         
-        // Envoyer la requête au serveur
-        fetch('process.php', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                batch: batch,
-                currentIndex: currentIndex,
-                totalItems: totalItems
+        // Compteur de tentatives pour cette requête
+        let retryAttempt = 0;
+        const maxRetries = 3;
+        
+        // Fonction pour envoyer la requête avec retry automatique
+        function sendRequest() {
+            fetch('process.php', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    batch: batch,
+                    currentIndex: currentIndex,
+                    totalItems: totalItems
+                }),
+                // Augmenter le timeout pour éviter les erreurs de limite de temps
+                timeout: 60000
             })
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                // Traiter les résultats
-                if (data.results && data.results.length) {
-                    data.results.forEach(result => {
-                        addLogEntry(result.message, result.status);
-                        
-                        // Mettre à jour les compteurs
-                        if (result.status === 'success') {
-                            successCount++;
-                        } else if (result.status === 'error') {
-                            errorCount++;
-                        } else if (result.status === 'info') {
-                            skippedCount++;
-                        }
+            .then(response => {
+                // Vérifier si la réponse est au format JSON
+                const contentType = response.headers.get('content-type');
+                if (!contentType || !contentType.includes('application/json')) {
+                    // Si ce n'est pas du JSON, récupérer le texte pour déboguer
+                    return response.text().then(text => {
+                        throw new Error(`Réponse non-JSON reçue: ${text.substring(0, 100)}${text.length > 100 ? '...' : ''}`);
                     });
                 }
+                return response.json();
+            })
+            .then(data => {
+                if (data.success) {
+                    // Traiter les résultats
+                    if (data.results && data.results.length) {
+                        data.results.forEach(result => {
+                            addLogEntry(result.message, result.status);
+                            
+                            // Mettre à jour les compteurs
+                            if (result.status === 'success') {
+                                successCount++;
+                            } else if (result.status === 'error') {
+                                errorCount++;
+                            } else if (result.status === 'info') {
+                                skippedCount++;
+                            }
+                        });
+                    }
+                    
+                    // Mettre à jour l'index
+                    currentIndex = endIndex;
+                    
+                    // Mettre à jour la progression
+                    updateProgress(data.progress.percentage);
+                    
+                    // Mettre à jour les données de migration
+                    updateMigrationData('in_progress', data.progress);
+                    
+                    // Traiter le lot suivant après un court délai
+                    setTimeout(processBatch, 1000);
+                } else {
+                    // Gérer l'erreur
+                    addLogEntry('Erreur: ' + data.message, 'error');
+                    
+                    // Pause en cas d'erreur
+                    isPaused = true;
+                    pauseMigration.textContent = 'Reprendre';
+                    currentProgress.classList.remove('active');
+                    
+                    // Mettre à jour le statut de la migration
+                    updateMigrationData('error');
+                }
+            })
+            .catch(error => {
+                // Afficher l'erreur détaillée dans la console pour le débogage
+                console.error('Erreur complète:', error);
                 
-                // Mettre à jour l'index
-                currentIndex = endIndex;
+                // Ajouter l'erreur au journal
+                addLogEntry('Erreur de connexion: ' + error.message, 'error');
                 
-                // Mettre à jour la progression
-                updateProgress(data.progress.percentage);
-                
-                // Mettre à jour les données de migration
-                updateMigrationData('in_progress', data.progress);
-                
-                // Traiter le lot suivant après un court délai
-                setTimeout(processBatch, 1000);
-            } else {
-                // Gérer l'erreur
-                addLogEntry('Erreur: ' + data.message, 'error');
-                
-                // Pause en cas d'erreur
-                isPaused = true;
-                pauseMigration.textContent = 'Reprendre';
-                currentProgress.classList.remove('active');
-                
-                // Mettre à jour le statut de la migration
-                updateMigrationData('error');
-            }
-        })
-        .catch(error => {
-            // Gérer l'erreur réseau
-            addLogEntry('Erreur de connexion: ' + error.message, 'error');
-            
-            // Pause en cas d'erreur
-            isPaused = true;
-            pauseMigration.textContent = 'Reprendre';
-            currentProgress.classList.remove('active');
-        });
+                // Retenter si nous n'avons pas atteint le nombre maximum de tentatives
+                if (retryAttempt < maxRetries) {
+                    retryAttempt++;
+                    const waitTime = Math.pow(2, retryAttempt) * 1000; // Backoff exponentiel
+                    
+                    addLogEntry(`Nouvelle tentative (${retryAttempt}/${maxRetries}) dans ${waitTime/1000} secondes...`, 'warning');
+                    
+                    setTimeout(sendRequest, waitTime);
+                } else {
+                    // Pause après plusieurs échecs
+                    isPaused = true;
+                    pauseMigration.textContent = 'Reprendre';
+                    currentProgress.classList.remove('active');
+                    
+                    // Mettre à jour le statut de la migration
+                    updateMigrationData('error');
+                    
+                    addLogEntry(`Échec après ${maxRetries} tentatives. Veuillez reprendre manuellement.`, 'error');
+                }
+            });
+        }
+        
+        // Lancer la requête
+        sendRequest();
     }
     
     /**
