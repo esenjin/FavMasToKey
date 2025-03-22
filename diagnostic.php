@@ -173,9 +173,25 @@ $process_status = test_url($process_url);
                                 if (isset($_SESSION['misskey_token'])) {
                                     $token = $_SESSION['misskey_token'];
                                     $masked_token = substr($token, 0, 4) . '...' . substr($token, -4);
-                                    echo '<code>' . htmlspecialchars($masked_token) . '</code>';
+                                    echo '<code>' . htmlspecialchars($masked_token) . '</code> (principal)';
                                 } else {
                                     echo '<span class="text-muted">Non défini</span>';
+                                }
+                                
+                                // Ajouter les tokens supplémentaires du mode filou
+                                if (isset($_SESSION['additional_tokens']) && !empty($_SESSION['additional_tokens'])) {
+                                    echo '<br><strong>Tokens supplémentaires (mode filou):</strong><ul>';
+                                    
+                                    foreach ($_SESSION['additional_tokens'] as $token_id => $token_data) {
+                                        $token = $token_data['token'];
+                                        $name = isset($token_data['name']) ? $token_data['name'] : 'Token sans nom';
+                                        $masked_token = substr($token, 0, 4) . '...' . substr($token, -4);
+                                        
+                                        echo '<li><strong>' . htmlspecialchars($name) . ':</strong> <code>' . 
+                                            htmlspecialchars($masked_token) . '</code></li>';
+                                    }
+                                    
+                                    echo '</ul>';
                                 }
                                 ?>
                             </dd>
@@ -278,52 +294,6 @@ $process_status = test_url($process_url);
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script>
-        // Afficher les informations de localStorage
-        document.addEventListener('DOMContentLoaded', function() {
-            const localStorageInfo = document.getElementById('local-storage-info');
-            const clearLocalStorageBtn = document.getElementById('clear-localstorage');
-            
-            function updateLocalStorageInfo() {
-                let html = '<ul class="list-unstyled mb-0">';
-                
-                if (localStorage.getItem('favmastokey_favorites')) {
-                    const favorites = JSON.parse(localStorage.getItem('favmastokey_favorites'));
-                    html += '<li><strong>Favoris stockés:</strong> ' + favorites.length + ' URLs</li>';
-                } else {
-                    html += '<li><strong>Favoris stockés:</strong> <span class="text-muted">Aucun</span></li>';
-                }
-                
-                if (localStorage.getItem('favmastokey_migration')) {
-                    const migration = JSON.parse(localStorage.getItem('favmastokey_migration'));
-                    html += '<li><strong>État de la migration:</strong> ' + migration.status + '</li>';
-                    html += '<li><strong>Progression:</strong> ' + migration.progress.current + '/' + migration.progress.total + ' (' + migration.progress.percentage.toFixed(1) + '%)</li>';
-                    
-                    if (migration.lastUpdateTime) {
-                        const date = new Date(migration.lastUpdateTime);
-                        html += '<li><strong>Dernière mise à jour:</strong> ' + date.toLocaleString() + '</li>';
-                    }
-                } else {
-                    html += '<li><strong>État de la migration:</strong> <span class="text-muted">Aucune migration en cours</span></li>';
-                }
-                
-                html += '</ul>';
-                localStorageInfo.innerHTML = html;
-            }
-            
-            // Mettre à jour au chargement
-            updateLocalStorageInfo();
-            
-            // Gérer le bouton d'effacement
-            clearLocalStorageBtn.addEventListener('click', function() {
-                if (confirm('Êtes-vous sûr de vouloir effacer toutes les données de migration stockées localement ?')) {
-                    localStorage.removeItem('favmastokey_favorites');
-                    localStorage.removeItem('favmastokey_migration');
-                    updateLocalStorageInfo();
-                    alert('Données localStorage effacées avec succès.');
-                }
-            });
-        });
-    </script>
+    <script src="js/diagnostic.js"></script>
 </body>
 </html>
