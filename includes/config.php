@@ -29,7 +29,7 @@ $config = [
     // Informations de l'application 
     'app_name' => 'FavMasToKey',
     'app_description' => 'Outil de transfert des favoris de Mastodon vers Misskey',
-    'app_version' => '0.5.1', // Mise à jour de la version pour les améliorations
+    'app_version' => '0.6.0', // Mise à jour de la version pour les améliorations
     
     // URL de base - Utilisée pour les liens dans l'application
     'app_url' => 'https://concepts.esenjin.xyz/favmastokey', // Remplacez par l'URL exacte de votre application

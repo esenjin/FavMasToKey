@@ -117,7 +117,7 @@ if (isset($_SESSION['messages'])) {
         <header class="text-center mb-5">
             <h1>FavMasToKey</h1>
             <p class="lead">Transférez vos favoris Mastodon vers Misskey en quelques clics</p>
-            <p><a href="doc.php" class="btn btn-sm btn-outline-primary">Documentation</a></p>
+            <p><a href="diagnostic.php" class="btn btn-sm btn-outline-primary">Diagnostic</a> <a href="doc.php" class="btn btn-sm btn-outline-primary">Documentation</a> <a href="multitokens.php" class="btn btn-sm btn-outline-primary">Mode Filou</a></p>
         </header>
 
         <!-- Messages d'alerte -->
