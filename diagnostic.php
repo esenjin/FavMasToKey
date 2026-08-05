@@ -52,7 +52,8 @@ function test_url($url) {
     curl_setopt($ch, CURLOPT_TIMEOUT, 10);
     curl_exec($ch);
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
+    // curl_close() supprimé : déprécié depuis PHP 8.5 (sans effet depuis PHP 8.0,
+    // le handle cURL est libéré automatiquement par le ramasse-miettes)
     return $http_code;
 }
 

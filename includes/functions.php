@@ -152,8 +152,8 @@ function misskey_api_request($instance, $endpoint, $data, $token, $with_timing =
     $end_time = microtime(true);
     $response_time = round(($end_time - $start_time) * 1000); // en millisecondes
     
-    // Fermer la session cURL
-    curl_close($ch);
+    // Note: curl_close() supprimé ici : déprécié depuis PHP 8.5 (sans effet
+    // depuis PHP 8.0, le handle cURL est libéré automatiquement)
     
     // Vérifier les erreurs
     if ($error) {
