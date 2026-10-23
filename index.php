@@ -12,7 +12,7 @@ require_once 'includes/functions.php';
 
 // Vérifier si l'utilisateur est authentifié
 $is_authenticated = isset($_SESSION['misskey_token']) && !empty($_SESSION['misskey_token']);
-$instance = isset($_SESSION['misskey_instance']) ? $_SESSION['misskey_instance'] : '';
+$instance = $_SESSION['misskey_instance'] ?? '';
 
 // Traiter le formulaire de connexion Misskey
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'connect_token') {
@@ -55,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                     exit;
                 } else {
                     // Formater le message d'erreur correctement
-                    $errorDetails = isset($validate_result['message']) ? $validate_result['message'] : 'Erreur inconnue';
+                    $errorDetails = $validate_result['message'] ?? 'Erreur inconnue';
                     // Si le message est un tableau, le convertir en chaîne JSON
                     if (is_array($errorDetails)) {
                         $errorDetails = json_encode($errorDetails, JSON_PRETTY_PRINT);
@@ -117,7 +117,7 @@ if (isset($_SESSION['messages'])) {
         <header class="text-center mb-5">
             <h1>FavMasToKey</h1>
             <p class="lead">Transférez vos favoris Mastodon vers Misskey en quelques clics</p>
-            <p><a href="diagnostic.php" class="btn btn-sm btn-outline-primary">Diagnostic</a> <a href="doc.php" class="btn btn-sm btn-outline-primary">Documentation</a> <a href="multitokens.php" class="btn btn-sm btn-outline-primary">Mode Filou</a></p>
+            <p><a href="diagnostic.php" class="btn btn-sm btn-outline-primary">Diagnostic</a> <a href="doc.php" class="btn btn-sm btn-outline-primary">Documentation</a> <a href="multitokens.php" class="btn btn-sm btn-outline-primary">Mode Filou</a> <a href="<?php echo htmlspecialchars($config['repository_url']); ?>" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener noreferrer">Dépôt Gitea</a></p>
         </header>
 
         <!-- Messages d'alerte -->

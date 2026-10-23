@@ -8,6 +8,18 @@ if (!defined('FAVMASTOKEY')) {
     die('Accès direct interdit');
 }
 
+// Version minimale de PHP requise
+// (ce bloc doit rester compatible avec les anciennes versions de PHP pour pouvoir afficher le message)
+define('FAVMASTOKEY_MIN_PHP', '8.5.0');
+
+if (version_compare(PHP_VERSION, FAVMASTOKEY_MIN_PHP, '<')) {
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: text/plain; charset=UTF-8');
+    }
+    die('FavMasToKey nécessite PHP ' . FAVMASTOKEY_MIN_PHP . ' ou supérieur. Version actuelle : ' . PHP_VERSION . '.');
+}
+
 // Environnement (development ou production)
 define('ENVIRONMENT', 'development');
 
@@ -29,8 +41,11 @@ $config = [
     // Informations de l'application 
     'app_name' => 'FavMasToKey',
     'app_description' => 'Outil de transfert des favoris de Mastodon vers Misskey',
-    'app_version' => '0.6.2', // Mise à jour de la version pour les améliorations
-    
+    'app_version' => '0.7.0', // Passage à PHP 8.5+ minimum
+
+    // Dépôt du code source
+    'repository_url' => 'https://git.crystalyx.net/Esenjin_Asakha/FavMasToKey',
+
     // URL de base - Utilisée pour les liens dans l'application
     'app_url' => 'https://concepts.esenjin.xyz/favmastokey', // Remplacez par l'URL exacte de votre application
     

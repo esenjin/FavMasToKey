@@ -102,7 +102,7 @@ function extract_toot_ids($urls) {
  */
 function get_instance_domain($url) {
     $parsed = parse_url($url);
-    return isset($parsed['host']) ? $parsed['host'] : '';
+    return $parsed['host'] ?? '';
 }
 
 /**
@@ -291,7 +291,7 @@ function validate_misskey_token($instance, $token) {
         'success' => true,
         'message' => 'Jeton valide avec toutes les permissions nécessaires',
         'data' => [
-            'account' => isset($account_test['data']['username']) ? $account_test['data']['username'] : 'Compte validé',
+            'account' => $account_test['data']['username'] ?? 'Compte validé',
             'ping' => $ping_result['data']
         ]
     ];
@@ -325,14 +325,14 @@ function check_if_favorited($instance, $note_id, $token) {
                 'success' => true,
                 'is_favorited' => true,
                 'message' => 'Cette note est déjà dans vos favoris',
-                'timing' => isset($result['timing']) ? $result['timing'] : null
+                'timing' => $result['timing'] ?? null
             ];
         } else {
             return [
                 'success' => true,
                 'is_favorited' => false,
                 'message' => 'Cette note n\'est pas encore dans vos favoris',
-                'timing' => isset($result['timing']) ? $result['timing'] : null
+                'timing' => $result['timing'] ?? null
             ];
         }
     }
@@ -341,9 +341,9 @@ function check_if_favorited($instance, $note_id, $token) {
     return [
         'success' => false,
         'is_favorited' => false,
-        'message' => isset($result['message']) ? $result['message'] : 'Impossible de vérifier le statut de favori',
-        'error_code' => isset($result['error_code']) ? $result['error_code'] : 'UNKNOWN_ERROR',
-        'timing' => isset($result['timing']) ? $result['timing'] : null
+        'message' => $result['message'] ?? 'Impossible de vérifier le statut de favori',
+        'error_code' => $result['error_code'] ?? 'UNKNOWN_ERROR',
+        'timing' => $result['timing'] ?? null
     ];
 }
 
@@ -452,7 +452,7 @@ function search_federated_note($instance, $url, $token) {
         if (count($pathParts) >= 4 && $pathParts[count($pathParts) - 2] === 'statuses') {
             $statusId = end($pathParts);
             $username = $pathParts[count($pathParts) - 3];
-            $acctDomain = isset($urlParts['host']) ? $urlParts['host'] : '';
+            $acctDomain = $urlParts['host'] ?? '';
             
             if ($statusId && $username && $acctDomain) {
                 $remoteId = "https://{$acctDomain}/users/{$username}/statuses/{$statusId}";
@@ -498,8 +498,8 @@ function search_federated_note($instance, $url, $token) {
         'success' => false,
         'message' => "Impossible de trouver la publication sur le réseau fédéré après plusieurs tentatives",
         'error_code' => 'NOT_FOUND',
-        'http_code' => isset($result['http_code']) ? $result['http_code'] : 404,
-        'timing' => isset($result['timing']) ? $result['timing'] : null
+        'http_code' => $result['http_code'] ?? 404,
+        'timing' => $result['timing'] ?? null
     ];
 }
 
@@ -565,7 +565,7 @@ function get_existing_favorites($instance, $token, $limit = 100, $untilId = null
         
         // Déterminer s'il y a plus de résultats (pour la pagination)
         $hasMore = count($result['data']) >= $limit;
-        $lastId = $hasMore && !empty($result['data']) ? end($result['data'])['id'] : null;
+        $lastId = $hasMore && !empty($result['data']) ? array_last($result['data'])['id'] : null;
         
         return [
             'success' => true,
@@ -578,8 +578,8 @@ function get_existing_favorites($instance, $token, $limit = 100, $untilId = null
     
     return [
         'success' => false,
-        'message' => isset($result['message']) ? $result['message'] : 'Impossible de récupérer les favoris',
-        'error_code' => isset($result['error_code']) ? $result['error_code'] : 'UNKNOWN_ERROR'
+        'message' => $result['message'] ?? 'Impossible de récupérer les favoris',
+        'error_code' => $result['error_code'] ?? 'UNKNOWN_ERROR'
     ];
 }
 

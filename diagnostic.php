@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($test_result['success']) {
                 $connection_message = 'Connexion à l\'API Misskey réussie!';
                 $connection_status = 'success';
-                $connection_data = isset($test_result['data']) ? $test_result['data'] : null;
+                $connection_data = $test_result['data'] ?? null;
             } else {
                 $connection_message = 'Échec de la connexion à l\'API Misskey: ' . (is_string($test_result['message']) ? $test_result['message'] : json_encode($test_result['message']));
                 $connection_status = 'danger';
@@ -131,7 +131,28 @@ $process_status = test_url($process_url);
                             
                             <dt class="col-sm-3">Version de l'application</dt>
                             <dd class="col-sm-9"><?php echo $config['app_version']; ?></dd>
-                            
+
+                            <dt class="col-sm-3">Version de PHP</dt>
+                            <dd class="col-sm-9">
+                                <?php
+                                if (version_compare(PHP_VERSION, FAVMASTOKEY_MIN_PHP, '>=')) {
+                                    echo '<span class="badge bg-success">OK</span> ' . htmlspecialchars(PHP_VERSION) . ' (minimum requis : ' . FAVMASTOKEY_MIN_PHP . ')';
+                                } else {
+                                    echo '<span class="badge bg-danger">Trop ancienne</span> ' . htmlspecialchars(PHP_VERSION) . ' (minimum requis : ' . FAVMASTOKEY_MIN_PHP . ')';
+                                }
+                                ?>
+                            </dd>
+
+                            <dt class="col-sm-3">Extensions PHP requises</dt>
+                            <dd class="col-sm-9">
+                                <?php
+                                foreach (['curl', 'json', 'session'] as $extension) {
+                                    $loaded = extension_loaded($extension);
+                                    echo '<span class="badge ' . ($loaded ? 'bg-success' : 'bg-danger') . ' me-1">' . $extension . ($loaded ? '' : ' (manquante)') . '</span>';
+                                }
+                                ?>
+                            </dd>
+
                             <dt class="col-sm-3">Instance Misskey connectée</dt>
                             <dd class="col-sm-9">
                                 <?php 
@@ -185,7 +206,7 @@ $process_status = test_url($process_url);
                                     
                                     foreach ($_SESSION['additional_tokens'] as $token_id => $token_data) {
                                         $token = $token_data['token'];
-                                        $name = isset($token_data['name']) ? $token_data['name'] : 'Token sans nom';
+                                        $name = $token_data['name'] ?? 'Token sans nom';
                                         $masked_token = substr($token, 0, 4) . '...' . substr($token, -4);
                                         
                                         echo '<li><strong>' . htmlspecialchars($name) . ':</strong> <code>' . 

@@ -10,7 +10,7 @@ define('FAVMASTOKEY', true);
 header('Content-Type: application/json');
 
 // Activer la capture d'erreurs
-set_error_handler(function($errno, $errstr, $errfile, $errline) {
+set_error_handler(static function (int $errno, string $errstr, string $errfile, int $errline): never {
     echo json_encode([
         'success' => false,
         'message' => "Erreur PHP: $errstr (ligne $errline dans $errfile)",
@@ -38,7 +38,7 @@ try {
     }
 
     // Récupérer l'instance Misskey
-    $misskey_instance = isset($_SESSION['misskey_instance']) ? $_SESSION['misskey_instance'] : '';
+    $misskey_instance = $_SESSION['misskey_instance'] ?? '';
     if (empty($misskey_instance)) {
         http_response_code(400);
         echo json_encode(['success' => false, 'message' => 'Instance Misskey non définie']);
@@ -66,11 +66,11 @@ try {
 
     // Journaliser les paramètres reçus
     $receivedParams = [
-        'tortoiseMode' => isset($input['tortoiseMode']) ? $input['tortoiseMode'] : 'non défini',
-        'slowMode' => isset($input['slowMode']) ? $input['slowMode'] : 'non défini',
-        'delaySeconds' => isset($input['delaySeconds']) ? $input['delaySeconds'] : 'non défini',
-        'useCachedIds' => isset($input['useCachedIds']) ? $input['useCachedIds'] : false,
-        'hasBatchData' => isset($input['batchData']) ? true : false
+        'tortoiseMode' => $input['tortoiseMode'] ?? 'non défini',
+        'slowMode' => $input['slowMode'] ?? 'non défini',
+        'delaySeconds' => $input['delaySeconds'] ?? 'non défini',
+        'useCachedIds' => $input['useCachedIds'] ?? false,
+        'hasBatchData' => isset($input['batchData'])
     ];
     error_log("Paramètres reçus dans process.php: " . json_encode($receivedParams));
 
@@ -84,7 +84,7 @@ try {
     $useCachedIds = isset($input['useCachedIds']) ? (bool)$input['useCachedIds'] : false;
     
     // AMÉLIORATION 3: Récupérer les données du cache si fournies
-    $batchData = isset($input['batchData']) ? $input['batchData'] : null;
+    $batchData = $input['batchData'] ?? null;
 
     error_log("Paramètres après conversion: slowMode=" . ($slowMode ? 'true' : 'false') . 
     ", tortoiseMode=" . ($tortoiseMode ? 'true' : 'false') . 
@@ -189,13 +189,13 @@ try {
                 }
             } else {
                 // Note non trouvée ou erreur de recherche
-                $errorMessage = isset($searchResult['message']) ? $searchResult['message'] : "Publication introuvable";
-                $errorCode = isset($searchResult['error_code']) ? $searchResult['error_code'] : '';
-                $httpCode = isset($searchResult['http_code']) ? $searchResult['http_code'] : '';
+                $errorMessage = $searchResult['message'] ?? "Publication introuvable";
+                $errorCode = $searchResult['error_code'] ?? '';
+                $httpCode = $searchResult['http_code'] ?? '';
                 
                 // Déterminer le type d'erreur
                 $errorType = 'not_found';
-                if (strpos($errorMessage, 'rate limit') !== false || $httpCode == 429 || 
+                if (str_contains($errorMessage, 'rate limit') || $httpCode == 429 || 
                     (isset($searchResult['data']['error']) && 
                      (isset($searchResult['data']['error']['code']) && $searchResult['data']['error']['code'] == 'RATE_LIMIT_EXCEEDED'))) {
                     $errorType = 'rate_limit';
@@ -260,22 +260,18 @@ try {
                 ];
             } else {
                 // Vérifier si c'est une erreur de "déjà ajouté aux favoris"
-                $errorMessage = isset($favoriteResult['data']['error']['message']) 
-                    ? $favoriteResult['data']['error']['message'] 
-                    : (isset($favoriteResult['message']) ? $favoriteResult['message'] : 'Erreur inconnue');
+                $errorMessage = $favoriteResult['data']['error']['message'] ?? ($favoriteResult['message'] ?? 'Erreur inconnue');
                 
                 // Extraire le code d'erreur si disponible
-                $errorCode = isset($favoriteResult['data']['error']['code']) 
-                    ? $favoriteResult['data']['error']['code'] 
-                    : '';
+                $errorCode = $favoriteResult['data']['error']['code'] ?? '';
                 
                 // Déterminer le type d'erreur
                 $errorType = 'api_error';
-                if (strpos($errorMessage, 'already') !== false) {
+                if (str_contains($errorMessage, 'already')) {
                     $errorType = 'already_favorited';
-                } elseif (strpos($errorMessage, 'rate limit') !== false || strpos($errorMessage, 'limit exceeded') !== false || $errorCode == 'RATE_LIMIT_EXCEEDED') {
+                } elseif (str_contains($errorMessage, 'rate limit') || str_contains($errorMessage, 'limit exceeded') || $errorCode == 'RATE_LIMIT_EXCEEDED') {
                     $errorType = 'rate_limit';
-                } elseif (strpos($errorMessage, 'permission') !== false || $errorCode == 'NO_PERMISSION') {
+                } elseif (str_contains($errorMessage, 'permission') || $errorCode == 'NO_PERMISSION') {
                     $errorType = 'permission_denied';
                 }
                 
@@ -392,7 +388,7 @@ try {
         ]
     ]);
 
-} catch (Exception $e) {
+} catch (Throwable $e) {
     // Capturer toutes les exceptions et renvoyer un message d'erreur formaté en JSON
     echo json_encode([
         'success' => false,

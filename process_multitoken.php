@@ -10,7 +10,7 @@ define('FAVMASTOKEY', true);
 header('Content-Type: application/json');
 
 // Activer la capture d'erreurs
-set_error_handler(function($errno, $errstr, $errfile, $errline) {
+set_error_handler(static function (int $errno, string $errstr, string $errfile, int $errline): never {
     echo json_encode([
         'success' => false,
         'message' => "Erreur PHP: $errstr (ligne $errline dans $errfile)",
@@ -47,7 +47,7 @@ try {
     }
 
     // Récupérer l'instance Misskey (devrait être la même pour tous les tokens)
-    $misskey_instance = isset($_SESSION['misskey_instance']) ? $_SESSION['misskey_instance'] : '';
+    $misskey_instance = $_SESSION['misskey_instance'] ?? '';
     if (empty($misskey_instance)) {
         http_response_code(400);
         echo json_encode(['success' => false, 'message' => 'Instance Misskey non définie']);
@@ -58,7 +58,7 @@ try {
     $url = $input['url'];
     
     // Récupérer l'ID du token à utiliser
-    $token_id = isset($input['token_id']) ? $input['token_id'] : 'primary';
+    $token_id = $input['token_id'] ?? 'primary';
     
     // Récupérer le token d'accès selon l'ID fourni
     if ($token_id === 'primary') {
@@ -81,8 +81,7 @@ try {
         // Mettre à jour les statistiques d'utilisation du token
         $_SESSION['additional_tokens'][$token_id]['last_used'] = time();
         $_SESSION['additional_tokens'][$token_id]['usage_count'] = 
-            (isset($_SESSION['additional_tokens'][$token_id]['usage_count']) ? 
-            $_SESSION['additional_tokens'][$token_id]['usage_count'] : 0) + 1;
+            ($_SESSION['additional_tokens'][$token_id]['usage_count'] ?? 0) + 1;
     }
 
     // Journaliser le début du traitement
@@ -136,13 +135,13 @@ try {
             }
         } else {
             // Note non trouvée ou erreur de recherche
-            $errorMessage = isset($searchResult['message']) ? $searchResult['message'] : "Publication introuvable";
-            $errorCode = isset($searchResult['error_code']) ? $searchResult['error_code'] : '';
-            $httpCode = isset($searchResult['http_code']) ? $searchResult['http_code'] : '';
+            $errorMessage = $searchResult['message'] ?? "Publication introuvable";
+            $errorCode = $searchResult['error_code'] ?? '';
+            $httpCode = $searchResult['http_code'] ?? '';
             
             // Déterminer le type d'erreur
             $errorType = 'not_found';
-            if (strpos($errorMessage, 'rate limit') !== false || $httpCode == 429 || 
+            if (str_contains($errorMessage, 'rate limit') || $httpCode == 429 || 
                 (isset($searchResult['data']['error']) && 
                 isset($searchResult['data']['error']['code']) && $searchResult['data']['error']['code'] == 'RATE_LIMIT_EXCEEDED')) {
                 $errorType = 'rate_limit';
@@ -202,18 +201,14 @@ try {
         ]);
     } else {
         // Déterminer le type d'erreur
-        $errorMessage = isset($favoriteResult['data']['error']['message']) 
-            ? $favoriteResult['data']['error']['message'] 
-            : (isset($favoriteResult['message']) ? $favoriteResult['message'] : 'Erreur inconnue');
+        $errorMessage = $favoriteResult['data']['error']['message'] ?? ($favoriteResult['message'] ?? 'Erreur inconnue');
         
         // Extraire le code d'erreur si disponible
-        $errorCode = isset($favoriteResult['data']['error']['code']) 
-            ? $favoriteResult['data']['error']['code'] 
-            : '';
+        $errorCode = $favoriteResult['data']['error']['code'] ?? '';
         
         // Déterminer le type d'erreur
         $errorType = 'api_error';
-        if (strpos($errorMessage, 'already') !== false) {
+        if (str_contains($errorMessage, 'already')) {
             $errorType = 'already_favorited';
             
             echo json_encode([
@@ -226,7 +221,7 @@ try {
                 ]
             ]);
             exit;
-        } elseif (strpos($errorMessage, 'rate limit') !== false || strpos($errorMessage, 'limit exceeded') !== false || $errorCode == 'RATE_LIMIT_EXCEEDED') {
+        } elseif (str_contains($errorMessage, 'rate limit') || str_contains($errorMessage, 'limit exceeded') || $errorCode == 'RATE_LIMIT_EXCEEDED') {
             $errorType = 'rate_limit';
             $message = "Limite d'API atteinte pour: $url. Ce jeton doit se reposer.";
             
@@ -241,7 +236,7 @@ try {
                 ]
             ]);
             exit;
-        } elseif (strpos($errorMessage, 'permission') !== false || $errorCode == 'NO_PERMISSION') {
+        } elseif (str_contains($errorMessage, 'permission') || $errorCode == 'NO_PERMISSION') {
             $errorType = 'permission_denied';
         }
         
@@ -257,7 +252,7 @@ try {
         ]);
     }
 
-} catch (Exception $e) {
+} catch (Throwable $e) {
     // Capturer toutes les exceptions et renvoyer un message d'erreur formaté en JSON
     echo json_encode([
         'success' => false,

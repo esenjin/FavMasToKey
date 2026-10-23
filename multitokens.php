@@ -12,7 +12,7 @@ require_once 'includes/functions.php';
 
 // Vérifier si l'utilisateur est authentifié (au moins avec un token)
 $has_primary_token = isset($_SESSION['misskey_token']) && !empty($_SESSION['misskey_token']);
-$instance = isset($_SESSION['misskey_instance']) ? $_SESSION['misskey_instance'] : '';
+$instance = $_SESSION['misskey_instance'] ?? '';
 
 // Traiter le formulaire de connexion Misskey (pour le token principal)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'connect_token') {
@@ -60,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                     exit;
                 } else {
                     // Formater le message d'erreur correctement
-                    $errorDetails = isset($validate_result['message']) ? $validate_result['message'] : 'Erreur inconnue';
+                    $errorDetails = $validate_result['message'] ?? 'Erreur inconnue';
                     // Si le message est un tableau, le convertir en chaîne JSON
                     if (is_array($errorDetails)) {
                         $errorDetails = json_encode($errorDetails, JSON_PRETTY_PRINT);
@@ -124,7 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 header('Location: multitokens.php#tokens');
                 exit;
             } else {
-                $errorDetails = isset($validate_result['message']) ? $validate_result['message'] : 'Erreur inconnue';
+                $errorDetails = $validate_result['message'] ?? 'Erreur inconnue';
                 if (is_array($errorDetails)) {
                     $errorDetails = json_encode($errorDetails, JSON_PRETTY_PRINT);
                 }
@@ -257,6 +257,7 @@ $has_favorites = false;
                 <a href="index.php" class="btn btn-sm btn-outline-primary">Mode Standard</a>
                 <a href="doc.php" class="btn btn-sm btn-outline-primary">Documentation</a>
                 <a href="diagnostic.php" class="btn btn-sm btn-outline-primary">Diagnostic</a>
+                <a href="<?php echo htmlspecialchars($config['repository_url']); ?>" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener noreferrer">Dépôt Gitea</a>
             </div>
         </header>
 

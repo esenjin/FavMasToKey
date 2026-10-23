@@ -24,7 +24,9 @@ FavMasToKey est un outil web permettant de migrer facilement vos favoris depuis 
 
 ## Prérequis
 
-- Serveur web avec PHP 7.4+ (Apache ou Nginx recommandé)
+- Serveur web avec **PHP 8.5 ou supérieur** (Apache ou Nginx recommandé)
+  - L'application refuse de démarrer sur une version plus ancienne et affiche un message explicite
+  - La page `diagnostic.php` indique la version de PHP détectée et les extensions chargées
 - Modules PHP requis :
   - php-curl
   - php-json
@@ -44,10 +46,10 @@ FavMasToKey est un outil web permettant de migrer facilement vos favoris depuis 
 
 ```bash
 # Clonez le dépôt
-git clone https://github.com/votre-utilisateur/favmastokey.git
+git clone https://git.crystalyx.net/Esenjin_Asakha/FavMasToKey.git
 
 # Accédez au répertoire
-cd favmastokey
+cd FavMasToKey
 
 # Configurez les permissions si nécessaire
 chmod 755 -R .
@@ -114,6 +116,8 @@ FavMasToKey a été conçu avec la confidentialité à l'esprit :
 FavMasToKey est distribué sous la [licence MIT](LICENSE).
 
 ## Contribuer
+
+Le code source est hébergé sur Gitea : https://git.crystalyx.net/Esenjin_Asakha/FavMasToKey
 
 Les contributions sont les bienvenues ! N'hésitez pas à ouvrir une issue ou à proposer une pull request pour améliorer l'application.
 
